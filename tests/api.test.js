@@ -1,0 +1,169 @@
+// End-to-end check of the main requirements. Run with: npm test
+process.env.NODE_ENV = 'test';
+process.env.DB_PATH = ':memory:';
+process.env.SEED_DEMO = 'false';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const app = require('../server/index.js');
+const db = require('../server/db');
+
+let base;
+let server;
+const tokens = {};
+const ids = {};
+
+test.before(async () => {
+  await new Promise((r) => { server = app.listen(0, r); });
+  base = `http://localhost:${server.address().port}`;
+});
+test.after(() => server.close());
+
+async function api(method, url, { token, body, form } = {}) {
+  const headers = {};
+  if (token) headers.authorization = 'Bearer ' + token;
+  let payload;
+  if (form) payload = form;
+  else if (body) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body); }
+  const res = await fetch(base + url, { method, headers, body: payload });
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+}
+async function login(email) {
+  const r = await api('POST', '/api/auth/login', { body: { email } });
+  assert.equal(r.status, 200);
+  tokens[email.split('@')[0]] = r.data.token;
+}
+const today = () => new Date().toISOString().slice(0, 10);
+
+test('FR-9 login: only university emails, roles come from the database', async () => {
+  const bad = await api('POST', '/api/auth/login', { body: { email: 'x@gmail.com' } });
+  assert.equal(bad.status, 400);
+  for (const e of ['minji', 'jun', 'sora', 'staff', 'admin']) await login(e + '@deu.ac.kr');
+  const me = await api('GET', '/api/auth/me', { token: tokens.staff });
+  assert.equal(me.data.user.role, 'staff');
+  assert.equal((await api('GET', '/api/auth/me', { token: tokens.minji })).data.user.role, 'student');
+  assert.equal((await api('GET', '/api/items')).status, 401);
+});
+
+test('FR-1 / FR-2 validation', async () => {
+  const t = tokens.jun;
+  const base = { type: 'found', category: 'Electronics', title: 'Charger', location: 'Library 2F', eventDate: today() };
+  assert.equal((await api('POST', '/api/items', { token: t, body: base })).status, 400); // no question
+  assert.equal((await api('POST', '/api/items', { token: t, body: { ...base, question: 'Which logo?', answer: 'x', eventDate: '2999-01-01' } })).status, 400);
+  assert.equal((await api('POST', '/api/items', { token: t, body: { ...base, category: 'Cars', question: 'Which logo?', answer: 'x' } })).status, 400);
+});
+
+test('UC1 + UC2 + FR-4: report, post, match alert', async () => {
+  const lost = await api('POST', '/api/items', { token: tokens.minji, body: {
+    type: 'lost', category: 'Electronics', title: 'Black laptop charger', location: 'Library', eventDate: today() } });
+  assert.equal(lost.status, 201);
+  assert.equal(lost.data.item.status, 'Lost');
+
+  const found = await api('POST', '/api/items', { token: tokens.jun, body: {
+    type: 'found', category: 'Electronics', title: 'Laptop charger', location: 'Library 2F', eventDate: today(),
+    question: 'Which brand logo is on it?', answer: '  Lenovo ' } });
+  assert.equal(found.status, 201);
+  assert.equal(found.data.matches.length, 1);
+  ids.found = found.data.item.id;
+
+  const notes = await api('GET', '/api/notifications', { token: tokens.minji });
+  assert.ok(notes.data.notifications.some((n) => n.message.includes('Possible match')));
+});
+
+test('BR-3 / NFR-4: contact masked, expected answer hidden from students', async () => {
+  const s = await api('GET', `/api/items/${ids.found}`, { token: tokens.minji });
+  assert.equal(s.data.item.reporter, 'j***@deu.ac.kr');
+  assert.equal(s.data.item.expectedAnswer, undefined);
+  assert.ok(!JSON.stringify(s.data).includes('lenovo'));
+  const staff = await api('GET', `/api/items/${ids.found}`, { token: tokens.staff });
+  assert.equal(staff.data.item.expectedAnswer, 'lenovo');
+  assert.equal(staff.data.item.reporter, 'jun@deu.ac.kr');
+});
+
+test('FR-3 search is safe and filtered', async () => {
+  const r = await api('GET', '/api/items?q=' + encodeURIComponent("' OR 1=1 --"), { token: tokens.minji });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.items.length, 0);
+  assert.equal((await api('GET', '/api/items?q=%25', { token: tokens.minji })).data.items.length, 0); // % is literal
+  const f = await api('GET', '/api/items?category=Electronics&type=found', { token: tokens.minji });
+  assert.equal(f.data.items.length, 1);
+});
+
+test('UC4 claim, staff review, rejection needs reason (FR-5, FR-6)', async () => {
+  assert.equal((await api('POST', `/api/items/${ids.found}/claims`, { token: tokens.staff, body: { answer: 'x' } })).status, 403);
+  assert.equal((await api('POST', `/api/items/${ids.found}/claims`, { token: tokens.jun, body: { answer: 'x' } })).status, 409);
+
+  const c1 = await api('POST', `/api/items/${ids.found}/claims`, { token: tokens.sora, body: { answer: 'hp' } });
+  assert.equal(c1.status, 201);
+  assert.equal((await api('POST', `/api/items/${ids.found}/claims`, { token: tokens.sora, body: { answer: 'hp' } })).status, 409);
+  assert.equal((await api('GET', `/api/items/${ids.found}`, { token: tokens.minji })).data.item.status, 'Claim Pending');
+
+  const pending = await api('GET', '/api/claims?decision=pending', { token: tokens.staff });
+  assert.equal(pending.data.claims.length, 1);
+  assert.equal(pending.data.claims[0].answerMatches, false);
+
+  const id = c1.data.claim.id;
+  assert.equal((await api('POST', `/api/claims/${id}/decision`, { token: tokens.sora, body: { decision: 'approve' } })).status, 403);
+  assert.equal((await api('POST', `/api/claims/${id}/decision`, { token: tokens.staff, body: { decision: 'reject' } })).status, 400);
+  assert.equal((await api('POST', `/api/claims/${id}/decision`, { token: tokens.staff, body: { decision: 'reject', reason: 'Wrong logo' } })).status, 200);
+  assert.equal((await api('GET', `/api/items/${ids.found}`, { token: tokens.minji })).data.item.status, 'Found');
+  assert.equal((await api('POST', `/api/claims/${id}/decision`, { token: tokens.staff, body: { decision: 'approve' } })).status, 409);
+});
+
+test('UC4 + UC5 approve, unmask contact, hand over, stats (BR-2, BR-4, BO-1)', async () => {
+  const c = await api('POST', `/api/items/${ids.found}/claims`, { token: tokens.minji, body: { answer: ' LENOVO' } });
+  assert.equal(c.status, 201);
+  const id = c.data.claim.id;
+  const list = await api('GET', '/api/claims?decision=pending', { token: tokens.staff });
+  assert.equal(list.data.claims[0].answerMatches, true);
+
+  assert.equal((await api('POST', `/api/claims/${id}/handover`, { token: tokens.staff })).status, 409); // not approved yet
+  assert.equal((await api('POST', `/api/claims/${id}/decision`, { token: tokens.staff, body: { decision: 'approve' } })).status, 200);
+  const item = await api('GET', `/api/items/${ids.found}`, { token: tokens.minji });
+  assert.equal(item.data.item.status, 'Claimed');
+  assert.equal(item.data.item.reporter, 'jun@deu.ac.kr'); // contact now visible to the claimant
+  assert.equal((await api('GET', `/api/items/${ids.found}`, { token: tokens.sora })).data.item.reporter, 'j***@deu.ac.kr');
+
+  assert.equal((await api('POST', `/api/claims/${id}/handover`, { token: tokens.minji })).status, 403);
+  assert.equal((await api('POST', `/api/claims/${id}/handover`, { token: tokens.staff })).status, 200);
+  assert.equal((await api('POST', `/api/claims/${id}/handover`, { token: tokens.staff })).status, 409);
+  assert.equal((await api('GET', `/api/items/${ids.found}`, { token: tokens.staff })).data.item.status, 'Returned');
+
+  const stats = await api('GET', '/api/admin/stats', { token: tokens.staff });
+  assert.equal(stats.data.foundReturnRate, 100);
+  assert.equal((await api('GET', '/api/admin/stats', { token: tokens.minji })).status, 403);
+});
+
+test('UC6 / BR-1 archive after the holding period', async () => {
+  const f = await api('POST', '/api/items', { token: tokens.jun, body: {
+    type: 'found', category: 'Bag', title: 'Grey backpack', location: 'Bus stop', eventDate: today(),
+    question: 'What sticker is on it?', answer: 'cat' } });
+  db.prepare("UPDATE items SET created_at = datetime('now','-31 days') WHERE id = ?").run(f.data.item.id);
+  assert.equal((await api('POST', '/api/admin/archive', { token: tokens.minji })).status, 403);
+  const r = await api('POST', '/api/admin/archive', { token: tokens.admin });
+  assert.equal(r.data.archived, 1);
+  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.sora })).status, 404);
+  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Archived');
+});
+
+test('photo upload accepts real images only', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const fields = { type: 'lost', category: 'Other', title: 'Blue umbrella', location: 'Gate 1', eventDate: today() };
+  const mk = (buf) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append('photo', new Blob([buf], { type: 'image/png' }), 'x.png');
+    return form;
+  };
+  const ok = await api('POST', '/api/items', { token: tokens.minji, form: mk(png) });
+  assert.equal(ok.status, 201);
+  assert.match(ok.data.item.photoUrl, /^\/uploads\/[0-9a-f-]+\.png$/);
+  const img = await fetch(base + ok.data.item.photoUrl);
+  assert.equal(img.status, 200);
+  fs.unlinkSync(path.join(__dirname, '..', 'uploads', ok.data.item.photoUrl.split('/').pop()));
+
+  const fake = await api('POST', '/api/items', { token: tokens.minji, form: mk(Buffer.from('not an image at all')) });
+  assert.equal(fake.status, 400);
+});
