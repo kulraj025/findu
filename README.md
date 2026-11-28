@@ -13,8 +13,29 @@ npm start          # http://localhost:3000
 npm test           # 9 end-to-end tests of the API
 ```
 
-Optional settings are in `.env.example` (port, `JWT_SECRET`, holding period, database path).
+Copy `.env.example` to `.env` and fill in the values. The app loads it with `dotenv`.
 The database file is created in `data/` on first start, with demo accounts and three demo items.
+
+### Google sign-in (OAuth 2.0)
+
+The server uses the Authorization Code flow. Secrets stay on the server; the browser receives
+only an HttpOnly session cookie.
+
+1. In Google Cloud Console → **APIs & Services → Credentials**, open the OAuth client.
+2. Add this **Authorized redirect URI**:
+
+   ```text
+   http://localhost:3100/api/auth/google/callback
+   ```
+
+   Add the production URI too when deploying, e.g. `https://your-domain/api/auth/google/callback`.
+3. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. Keep `MOCK_SSO=true` locally if you want the course demo too. Set it to `false` in production.
+5. Keep `GOOGLE_ALLOW_ANY_DOMAIN=false` in production to enforce `@deu.ac.kr`. For local testing
+   with a personal Google account, set `GOOGLE_ALLOW_ANY_DOMAIN=true`.
+
+Endpoints: `GET /api/auth/google` starts sign-in, `GET /api/auth/google/callback` completes it,
+`GET /api/auth/providers` reports available providers, `POST /api/auth/logout` clears the cookie.
 
 ### Demo accounts (mock SSO)
 
@@ -40,7 +61,7 @@ server/
   index.js        app setup, security headers, rate limits, static files, daily archive job
   config.js       constants and settings (holding period, categories)
   db.js           SQLite schema, indexes, seed data
-  auth.js         login (mock SSO), session token, role checks
+  auth.js         mock SSO + Google OAuth 2.0, session cookie, role checks
   services.js     item visibility and masking, matching, notifications, archive
   util.js         validation and masking helpers
   routes/         items.js, claims.js, notifications.js, admin.js

@@ -3,10 +3,18 @@
   'use strict';
   const CATS = ['Electronics', 'Wallet or card', 'Keys', 'Bag', 'Clothing', 'Other'];
   const main = document.getElementById('main');
-  const state = { token: null, user: null, view: 'login', id: null, unread: 0 };
+  const state = { token: null, user: null, view: 'login', id: null, unread: 0, providers: { google: false, mock: true } };
   let filters = { q: '', category: '', type: '', from: '', to: '' };
 
   try { state.token = localStorage.getItem('findu_token'); } catch (_) { /* storage may be blocked */ }
+  const params = new URLSearchParams(location.search);
+  let googleReturn = params.get('login') === 'success';
+  if (googleReturn) {
+    try { localStorage.removeItem('findu_token'); } catch (_) { /* ignore */ }
+    state.token = null; // Google uses an HttpOnly cookie, not localStorage.
+    state.view = 'search';
+    history.replaceState({}, '', location.pathname);
+  }
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,17 +33,22 @@
     if (state.token) headers.Authorization = 'Bearer ' + state.token;
     let body = opts.body;
     if (body && !(body instanceof FormData)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
-    const res = await fetch('/api' + path, { method: opts.method || 'GET', headers, body });
+    const res = await fetch('/api' + path, { method: opts.method || 'GET', headers, body, credentials: 'include' });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && state.token) { logout(); throw new Error(data.error || 'Sign in again'); }
+    if (res.status === 401) {
+      state.user = null; state.view = 'login';
+      if (state.token) { state.token = null; try { localStorage.removeItem('findu_token'); } catch (_) { /* ignore */ } }
+      throw new Error(data.error || 'Sign in again');
+    }
     if (!res.ok) throw new Error(data.error || 'Request failed');
     return data;
   }
 
-  function logout() {
+  async function logout() {
+    try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch (_) { /* ignore */ }
     state.token = null; state.user = null; state.view = 'login';
     try { localStorage.removeItem('findu_token'); } catch (_) { /* ignore */ }
-    render();
+    await render();
   }
 
   function go(view, id) { state.view = view; state.id = id || null; render(); }
@@ -56,13 +69,42 @@
 
   // ---------- views ----------
   function viewLogin() {
-    main.innerHTML = `<h1>Sign in</h1><p class="sub">Use your university account. FindU never stores a password.</p>
-      <form class="card" data-form="login">
+    const google = state.providers.google ? `<a class="google-btn" href="/api/auth/google" role="button">
+        <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+          <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.91c1.7-1.57 2.69-3.88 2.69-6.62z"/>
+          <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.91-2.26c-.81.54-1.84.86-3.05.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/>
+          <path fill="#FBBC05" d="M3.97 10.72a5.41 5.41 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33z"/>
+          <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.43 1.35l2.57-2.57C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/>
+        </svg><span>Continue with Google</span></a>` : '';
+    const demo = state.providers.mock ? `<form class="demo-login" data-form="login">
         <label for="email">University email</label>
         <input id="email" type="email" autocomplete="email" placeholder="name@deu.ac.kr" required>
-        <p class="hint">Demo accounts: minji@deu.ac.kr (student), jun@deu.ac.kr (student), staff@deu.ac.kr, admin@deu.ac.kr</p>
-        <p><button class="btn" type="submit">Continue with university SSO</button></p>
-      </form>`;
+        <p class="hint">Demo accounts: minji@deu.ac.kr, jun@deu.ac.kr, staff@deu.ac.kr, admin@deu.ac.kr</p>
+        <button class="btn" type="submit">Continue with university SSO</button>
+      </form>` : '';
+    const divider = (google && demo) ? '<div class="divider"><span>or use the course demo</span></div>' : '';
+
+    main.innerHTML = `<div class="auth-shell">
+      <section class="auth-card" aria-labelledby="auth-title">
+        <img class="auth-logo" src="/logo.svg" alt="FindU" width="64" height="64">
+        <h1 id="auth-title">Welcome to FindU</h1>
+        <p class="sub">Losing something is stressful. Finding it should not be.</p>
+        ${google}${divider}${demo}
+        <p class="auth-foot">FindU never asks for your password. Your Google sign-in is handled by Google.</p>
+      </section>
+      <aside class="auth-art" aria-hidden="true">
+        <div class="auth-art-inner">
+          <span class="art-chip">Campus lost &amp; found</span>
+          <h2>Give every lost thing a way home.</h2>
+          <p>Report it, answer one question, and let staff match the right owner — privately.</p>
+          <div class="art-points">
+            <span><b>01</b> Report an item</span>
+            <span><b>02</b> Verify the owner</span>
+            <span><b>03</b> Hand it back</span>
+          </div>
+        </div>
+      </aside>
+    </div>`;
   }
 
   const itemCard = (i) => `<button type="button" class="item ${esc(i.type)}" data-open="${i.id}">
@@ -171,15 +213,16 @@
   async function render() {
     drawNav();
     if (!state.user && state.view !== 'login') {
-      if (!state.token) { state.view = 'login'; }
-      else {
-        try { state.user = (await api('/auth/me')).user; } catch (_) { state.view = 'login'; }
-        drawNav();
-      }
+      try { state.user = (await api('/auth/me')).user; } catch (_) { state.view = 'login'; }
+      drawNav();
     }
     try { await views[state.view](); } catch (e) { toast(e.message); }
     main.focus({ preventScroll: true });
     if (state.user) refreshUnread();
+    if (googleReturn && state.user) {
+      googleReturn = false;
+      toast('Signed in with Google', 'ok');
+    }
   }
 
   // ---------- events ----------
@@ -190,7 +233,7 @@
     try {
       if (d.go) go(d.go);
       else if (d.open) go('detail', d.open);
-      else if (d.act === 'logout') logout();
+      else if (d.act === 'logout') await logout();
       else if (d.act === 'archive') toast(`Archived ${(await api('/admin/archive', { method: 'POST' })).archived} item(s)`, 'ok');
       else if (d.decide) {
         const reason = document.getElementById('why-' + d.id).value;
@@ -261,6 +304,11 @@
   });
 
   // ---------- start ----------
-  state.view = state.token ? 'search' : 'login';
-  render().then(() => { if (state.user && isStaff() && state.view === 'search') go('desk'); });
+  async function start() {
+    if (!googleReturn) state.view = state.token ? 'search' : 'login';
+    try { Object.assign(state.providers, await api('/auth/providers')); } catch (_) { /* use defaults */ }
+    await render();
+    if (state.user && isStaff() && state.view === 'search') go('desk');
+  }
+  start();
 })();

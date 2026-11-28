@@ -1,5 +1,6 @@
 // FindU backend: Express + SQLite. Serves the API under /api and the frontend from /public.
 const express = require('express');
+const cookieParser = require('cookie-parser');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
@@ -12,6 +13,7 @@ const { HttpError } = require('./util');
 const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
+app.use(cookieParser());
 app.use(express.json({ limit: '10kb' }));
 
 if (process.env.NODE_ENV !== 'test') {
