@@ -4,19 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f766e">
-  <meta name="description" content="FindU — campus lost and found. Report it, verify it, get it home.">
+  <meta name="description" content="FindU — a calm campus lost-and-found service. Browse, report, and safely verify ownership.">
   <title>FindU: campus lost and found</title>
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="top">
     <a class="brand" href="/" aria-label="FindU home"><img src="/logo.svg" alt="" width="30" height="30"><span>FindU</span></a>
     <nav id="nav" aria-label="Main"></nav>
   </header>
-  <div id="msg" role="alert" aria-live="polite"></div>
+  <div id="msg" role="status" aria-live="polite"></div>
   <main id="main" tabindex="-1"></main>
-  <footer class="foot">FindU · Requirements Engineering course project</footer>
+  <footer class="foot">
+    <nav class="foot-nav" aria-label="Footer">
+      <button type="button" data-go="search">Browse items</button>
+      <button type="button" data-go="report" data-type="lost">Report lost</button>
+      <button type="button" data-go="report" data-type="found">Report found</button>
+      <button type="button" data-go="help">Help</button>
+      <button type="button" data-go="privacy">Privacy</button>
+    </nav>
+    <p>FindU · a campus lost-and-found service. Desk location, hours, and contact details are awaiting confirmation.</p>
+  </footer>
   <script src="/app.js"></script>
 </body>
 </html>

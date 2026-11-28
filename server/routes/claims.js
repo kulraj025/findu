@@ -3,9 +3,14 @@ const express = require('express');
 const db = require('../db');
 const { requireRole } = require('../auth');
 const { HttpError, bad, clean, normalize } = require('../util');
-const { notify, notifyStaff, setStatus } = require('../services');
+const { notify, notifyGuest, notifyStaff, notifyItemOwner, setStatus } = require('../services');
 
 const router = express.Router();
+
+function notifyClaimant(claim, itemId, message) {
+  if (claim.guest_access_id) notifyGuest(claim.guest_access_id, itemId, message);
+  else notify(claim.claimant_id, itemId, message);
+}
 
 // Student submits a claim with an answer to the verification question.
 router.post('/items/:id/claims', requireRole('student'), (req, res) => {
@@ -38,6 +43,7 @@ const staffRow = (c) => ({
   itemTitle: c.title,
   itemStatus: c.item_status,
   claimant: { name: c.claimant_name, email: c.claimant_email },
+  claimVerified: c.guest_access_id ? Boolean(c.guest_verified) : true,
   answer: c.answer,
   expectedAnswer: c.expected,
   answerMatches: normalize(c.answer) === normalize(c.expected),
@@ -47,25 +53,53 @@ const staffRow = (c) => ({
   createdAt: c.created_at
 });
 
+const studentMessage = (c) => c.decision === 'approved'
+  ? (c.handover_id
+    ? 'Approved and handed over. Case closed.'
+    : 'Approved. Pickup details are still being confirmed by the owner.')
+  : c.decision === 'rejected'
+    ? 'Not approved. Ask the desk for details.'
+    : 'Sent. Staff are reviewing it. The item is not available for pickup yet.';
+
+// Revoking a private link stops updates; it does not erase a verified claim.
+const claimVisible = (claim) => {
+  if (!claim.guest_access_id) return true;
+  const access = db.prepare('SELECT email_verified FROM guest_access WHERE id = ?').get(claim.guest_access_id);
+  return Boolean(access && access.email_verified);
+};
+
 router.get('/claims', (req, res) => {
   const base = `SELECT c.*, i.title, i.status AS item_status, i.answer AS expected,
-      u.name AS claimant_name, u.email AS claimant_email, h.id AS handover_id
+      COALESCE(u.name, ga.claimant_name) AS claimant_name,
+      COALESCE(u.email, ga.claimant_email) AS claimant_email,
+      ga.email_verified AS guest_verified,
+      h.id AS handover_id
     FROM claims c
     JOIN items i ON i.id = c.item_id
-    JOIN users u ON u.id = c.claimant_id
+    LEFT JOIN users u ON u.id = c.claimant_id
+    LEFT JOIN guest_access ga ON ga.id = c.guest_access_id
     LEFT JOIN handovers h ON h.claim_id = c.id`;
+
   if (req.user.role === 'student') {
     const rows = db.prepare(`${base} WHERE c.claimant_id = ? ORDER BY c.created_at DESC LIMIT 50`).all(req.user.id);
     return res.json({
       claims: rows.map((c) => ({
-        id: c.id, itemId: c.item_id, itemTitle: c.title, decision: c.decision, reason: c.reason, createdAt: c.created_at
+        id: c.id,
+        itemId: c.item_id,
+        itemTitle: c.title,
+        decision: c.decision,
+        message: studentMessage(c),
+        createdAt: c.created_at
       }))
     });
   }
+
+  // Unverified guest claims stay invisible to staff until email control is confirmed.
+  const visible = '(c.guest_access_id IS NULL OR ga.email_verified = 1)';
   const decision = clean(req.query.decision, 10);
   const rows = ['pending', 'approved', 'rejected'].includes(decision)
-    ? db.prepare(`${base} WHERE c.decision = ? ORDER BY c.created_at ASC LIMIT 100`).all(decision)
-    : db.prepare(`${base} ORDER BY c.created_at DESC LIMIT 100`).all();
+    ? db.prepare(`${base} WHERE ${visible} AND c.decision = ? ORDER BY c.created_at ASC LIMIT 100`).all(decision)
+    : db.prepare(`${base} WHERE ${visible} ORDER BY c.created_at DESC LIMIT 100`).all();
   res.json({ claims: rows.map(staffRow) });
 });
 
@@ -78,26 +112,39 @@ router.post('/claims/:id/decision', requireRole('staff', 'admin'), (req, res) =>
 
   db.transaction(() => {
     const claim = db.prepare('SELECT * FROM claims WHERE id = ?').get(Number(req.params.id));
-    if (!claim) throw new HttpError(404, 'Claim not found');
+    if (!claim || !claimVisible(claim)) throw new HttpError(404, 'Claim not found');
     if (claim.decision !== 'pending') throw new HttpError(409, 'This claim was already decided');
     const item = db.prepare('SELECT * FROM items WHERE id = ?').get(claim.item_id);
 
+    const matches = normalize(claim.answer) === normalize(item.answer);
+    let override = '';
+    if (decision === 'approve' && !matches) {
+      override = clean(req.body?.overrideReason, 200);
+      if (!override) throw new HttpError(409, 'Proof answer does not match. Record an override reason to approve anyway.');
+    }
+
     const mark = db.prepare("UPDATE claims SET decision = ?, reason = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?");
     if (decision === 'approve') {
-      mark.run('approved', reason || null, req.user.id, claim.id);
+      mark.run('approved', matches ? reason || null : `Override: ${override}`, req.user.id, claim.id);
       setStatus(item.id, 'Claimed');
-      notify(claim.claimant_id, item.id, `Claim approved for "${item.title}". Pick it up at the lost-and-found desk.`);
-      // Other waiting claims on the same item are closed.
+      notifyClaimant(claim, item.id, `Claim approved for "${item.title}". Staff will confirm pickup details.`);
       const others = db.prepare("SELECT * FROM claims WHERE item_id = ? AND decision = 'pending' AND id != ?").all(item.id, claim.id);
       for (const o of others) {
         mark.run('rejected', 'Another claim was approved for this item.', req.user.id, o.id);
-        notify(o.claimant_id, item.id, `Your claim for "${item.title}" was not approved: another claim was approved.`);
+        notifyClaimant(o, item.id, `Your claim for "${item.title}" was not approved because another claim was approved.`);
       }
     } else {
       mark.run('rejected', reason, req.user.id, claim.id);
-      const stillPending = db.prepare("SELECT 1 FROM claims WHERE item_id = ? AND decision = 'pending'").get(item.id);
+      // Ignore unverified guest claims when deciding whether the item is still open.
+      const stillPending = db.prepare(`
+        SELECT 1 FROM claims c
+        LEFT JOIN guest_access ga ON ga.id = c.guest_access_id
+        WHERE c.item_id = ? AND c.decision = 'pending'
+          AND (c.guest_access_id IS NULL OR ga.email_verified = 1)
+      `).get(item.id);
       if (!stillPending) setStatus(item.id, 'Found');
-      notify(claim.claimant_id, item.id, `Claim rejected for "${item.title}". Reason: ${reason}`);
+      // Do not echo internal staff notes to the claimant.
+      notifyClaimant(claim, item.id, `Your claim for "${item.title}" was not approved. The desk can explain why.`);
     }
   })();
   res.json({ ok: true });
@@ -107,7 +154,7 @@ router.post('/claims/:id/decision', requireRole('staff', 'admin'), (req, res) =>
 router.post('/claims/:id/handover', requireRole('staff', 'admin'), (req, res) => {
   db.transaction(() => {
     const claim = db.prepare('SELECT * FROM claims WHERE id = ?').get(Number(req.params.id));
-    if (!claim) throw new HttpError(404, 'Claim not found');
+    if (!claim || !claimVisible(claim)) throw new HttpError(404, 'Claim not found');
     if (claim.decision !== 'approved') throw new HttpError(409, 'Only approved claims can be handed over');
     if (db.prepare('SELECT 1 FROM handovers WHERE claim_id = ?').get(claim.id)) {
       throw new HttpError(409, 'Handover already recorded');
@@ -115,8 +162,8 @@ router.post('/claims/:id/handover', requireRole('staff', 'admin'), (req, res) =>
     const item = db.prepare('SELECT * FROM items WHERE id = ?').get(claim.item_id);
     db.prepare('INSERT INTO handovers (claim_id, staff_id) VALUES (?, ?)').run(claim.id, req.user.id);
     setStatus(item.id, 'Returned');
-    notify(claim.claimant_id, item.id, `Handover recorded for "${item.title}". Case closed.`);
-    notify(item.reporter_id, item.id, `The item you posted ("${item.title}") was returned to its owner. Thank you!`);
+    notifyClaimant(claim, item.id, `Handover recorded for "${item.title}". Case closed.`);
+    notifyItemOwner(item, `The item you posted ("${item.title}") was returned to its owner. Thank you!`);
   })();
   res.json({ ok: true });
 });

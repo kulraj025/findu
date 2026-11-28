@@ -1,13 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="FindU logo">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#14b8a6"/>
-      <stop offset="1" stop-color="#0f766e"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="18" fill="url(#g)"/>
-  <path d="M32 12c-8.3 0-15 6.5-15 14.6 0 10.2 15 25.4 15 25.4s15-15.2 15-25.4C47 18.5 40.3 12 32 12z" fill="#fff" opacity=".16"/>
-  <circle cx="30" cy="28" r="11" fill="none" stroke="#fff" stroke-width="5"/>
-  <path d="M38 36l10 10" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
-  <circle cx="30" cy="28" r="3.2" fill="#f5b83d"/>
+  <rect width="64" height="64" rx="9" fill="#0f766e"/>
+  <circle cx="29" cy="29" r="12" fill="none" stroke="#ffffff" stroke-width="4"/>
+  <path d="M38 38l11 11" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="29" cy="29" r="3" fill="#ffffff"/>
 </svg>
