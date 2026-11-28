@@ -637,14 +637,12 @@
   async function viewLogin() {
     const google = state.providers.google;
     const mock = state.providers.mock;
-    return `<section class="auth-layout">
-      <div class="panel auth-panel">
-        <p class="eyebrow">Sign in</p>
-        <h1>Return to your claims</h1>
-        <p class="lede">Guests can already browse and report. Signing in keeps claims and alerts under your campus account.</p>
-        <button type="button" class="google-button" data-act="google" ${google ? '' : 'disabled'}>Continue with Google</button>
-        ${google ? '<p class="field-note">Use the account approved by the service owner.</p>' : '<p class="field-note warning-text">Google sign-in is disabled on this site.</p>'}
-        ${mock ? `<div class="demo-box">
+    const googleBlock = google
+      ? '<button type="button" class="google-button" data-act="google">Continue with Google</button><p class="field-note">Use the account approved by the service owner.</p>'
+      : messageBox('Google sign-in is not available here',
+        'This public preview uses a temporary address. Use the localhost address registered with Google to sign in.', 'warning');
+    const mockBlock = mock
+      ? `<div class="demo-box">
           <p class="eyebrow">Local demo sign-in</p>
           <p>Only available while demo mode is on.</p>
           <form id="login-form" class="stack-form compact">
@@ -652,7 +650,16 @@
             <button type="submit">Sign in with demo account</button>
           </form>
           <p class="fine-print">Accounts: minji@deu.ac.kr, jun@deu.ac.kr, staff@deu.ac.kr, admin@deu.ac.kr</p>
-        </div>` : ''}
+        </div>`
+      : '<p class="field-note">Demo sign-in is off on public links. Guest browsing and reporting still work.</p>';
+
+    return `<section class="auth-layout">
+      <div class="panel auth-panel">
+        <p class="eyebrow">Sign in</p>
+        <h1>Return to your claims</h1>
+        <p class="lede">Guests can already browse and report. Signing in keeps claims and alerts under your campus account.</p>
+        ${googleBlock}
+        ${mockBlock}
       </div>
       <aside class="auth-notes">
         <p class="eyebrow">Who this is for</p>

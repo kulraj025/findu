@@ -58,6 +58,21 @@ Without these, `POST /api/guest/reports` still saves the report and returns `ema
 
 For local development only, `EMAIL_DEV_MODE=true` shows a 6-digit code on screen instead of sending email. It is refused in production. It never claims delivery.
 
+## Public preview (tunnel)
+
+A quick Cloudflare URL is temporary, so it must not reuse the `localhost` Google callback. For a public preview, keep the link guest-only:
+
+```bash
+PUBLIC_URL=https://your-tunnel.trycloudflare.com \
+MOCK_SSO=false \
+EMAIL_DEV_MODE=false \
+GOOGLE_CLIENT_ID= \
+GOOGLE_CLIENT_SECRET= \
+npm start
+```
+
+Guest browsing and reporting work. Guest claims are refused until real email delivery is configured, and sign-in is unavailable on that link. Use `http://localhost:3100` for Google, demo sign-in, and staff-review testing. Never leave `EMAIL_DEV_MODE=true` on a public URL — the code is shown on screen, so it cannot prove email control.
+
 ## Google sign-in (OAuth 2.0)
 
 The server uses the Authorization Code flow. Secrets stay on the server; the browser receives an HttpOnly cookie.
