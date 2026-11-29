@@ -7,6 +7,8 @@ const { OAuth2Client } = require('google-auth-library');
 const db = require('./db');
 const cfg = require('./config');
 const { HttpError, bad, clean } = require('./util');
+const { rateLimit } = require('./rateLimit');
+const { recordAudit } = require('./audit');
 
 const router = express.Router();
 const oauth = new OAuth2Client(cfg.google.clientId, cfg.google.clientSecret, cfg.google.redirectUri);
@@ -235,96 +237,77 @@ const requireRole = (...roles) => (req, _res, next) => {
 router.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user) }));
 
 // One-time bootstrap status. Tells the frontend whether the first-admin
-// bootstrap flow is still open. Never returns the token or any secret.
+// bootstrap flow is still open. Never returns the secret or any secret data.
 router.get('/bootstrap/status', async (_req, res) => {
   const admin = await db.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").get();
-  const token = await db.prepare(
-    'SELECT 1 FROM bootstrap_tokens WHERE used_at IS NULL AND expires_at > now() LIMIT 1'
-  ).get();
+  const secretConfigured = Boolean(process.env.FIRST_ADMIN_SECRET);
   res.json({
-    available: !admin && Boolean(token),
+    available: !admin && secretConfigured,
     message: admin
-      ? 'An admin already exists. Bootstrap is closed.'
-      : !token
-        ? 'No unexpired bootstrap token. Generate one out-of-band (e.g. Neon SQL).'
-        : 'Bootstrap is open. Use your one-time token with Google sign-in.'
+      ? 'Bootstrap is closed. An admin already exists.'
+      : !secretConfigured
+        ? 'Bootstrap is not configured. Contact the service owner.'
+        : 'Bootstrap is open. Sign in with Google and enter the one-time secret.'
   });
 });
 
-// One-time first-admin bootstrap. Bound to the owner's verified Google identity.
-// After any admin exists, this endpoint always returns 410 Gone.
-router.post('/bootstrap/admin', async (req, res, next) => {
+// One-time first-admin bootstrap. The user must already be signed in with a
+// verified Google account. After any admin exists, this endpoint always
+// returns 410 Gone.
+router.post('/bootstrap/admin', requireAuth, rateLimit('bootstrap', undefined, { failClosed: true }), async (req, res, next) => {
   try {
-    // Bootstrap is closed once any admin exists.
+    const user = req.user;
+
+    // Must be signed in via Google (not mock/demo).
+    if (user.authMethod !== 'google') {
+      throw new HttpError(403, 'Bootstrap requires Google sign-in.');
+    }
+
+    // Bootstrap is closed once any admin exists (atomic pre-check).
     const existing = await db.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").get();
     if (existing) {
       throw new HttpError(410, 'Bootstrap is closed. An admin already exists.');
     }
 
-    // Require a plaintext one-time token.
-    const { token } = req.body || {};
-    if (!token || typeof token !== 'string') {
-      throw new HttpError(400, 'A one-time bootstrap token is required.');
+    const { secret } = req.body || {};
+    if (!secret) {
+      throw new HttpError(400, 'Bootstrap secret is required.');
     }
 
-    // Require Google OAuth verification. This binds bootstrap to the owner's
-    // verified Google identity and immutable subject.
-    if (!cfg.google.enabled) {
-      throw new HttpError(503, 'Google sign-in is not configured. Cannot bind bootstrap to owner identity.');
-    }
-    const { code, state } = req.body || {};
-    if (!code || !state) {
-      throw new HttpError(400, 'Google authorization code and state are required.');
-    }
-
-    const expectedState = req.cookies && req.cookies[STATE_COOKIE];
-    res.clearCookie(STATE_COOKIE, { path: '/', ...(cfg.cookieDomain ? { domain: cfg.cookieDomain } : {}) });
-    if (!expectedState || !state || expectedState !== state) {
-      throw new HttpError(400, 'Bootstrap sign-in check failed. Please try again.');
+    // Exact owner email allowlist.
+    const ownerEmails = (process.env.FIRST_ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    if (!ownerEmails.includes(user.email)) {
+      throw new HttpError(403, 'This email is not authorized to create the first admin.');
     }
 
-    const { tokens } = await oauth.getToken(code);
-    const ticket = await oauth.verifyIdToken({ idToken: tokens.id_token, audience: cfg.google.clientId });
-    const payload = ticket.getPayload();
-    if (!payload || !payload.email || payload.email_verified !== true) {
-      throw new HttpError(400, 'Your Google email is not verified.');
+    // Safe constant-time comparison of the bootstrap secret.
+    const expectedSecret = process.env.FIRST_ADMIN_SECRET || '';
+    const secretBuf = Buffer.from(secret, 'utf8');
+    const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+    if (secretBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(secretBuf, expectedBuf)) {
+      throw new HttpError(403, 'Invalid bootstrap secret.');
     }
 
-    const email = payload.email.toLowerCase();
-    const domain = email.split('@')[1];
-    const allowed = cfg.google.allowedDomains.map((d) => d.replace(/^@/, '').toLowerCase());
-    if (!allowed.includes(domain)) {
-      throw new HttpError(403, `Please sign in with a ${cfg.google.allowedDomain} account.`);
-    }
-
-    // Find and consume the bootstrap token.
-    const tokenHash = sha(`${token}:${email}`);
-    const row = await db.prepare(
-      'SELECT * FROM bootstrap_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > now()'
-    ).get(tokenHash);
-    if (!row) {
-      throw new HttpError(400, 'Invalid or expired bootstrap token.');
-    }
-    if (row.owner_email !== email) {
-      throw new HttpError(403, 'This bootstrap token is not for your email address.');
-    }
-
-    // Create the first admin within a transaction, consume the token, and audit.
+    // Atomic admin creation: re-check zero admins inside the transaction to
+    // prevent concurrent takeover.
     await db.transaction(async () => {
-      const info = await db.prepare(
-        `INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, 'admin', ?)`
-      ).run(email, payload.name || email.split('@')[0], 'google:' + payload.sub);
-      const userId = Number(info.lastInsertRowid);
+      const stillEmpty = await db.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").get();
+      if (stillEmpty) {
+        throw new HttpError(410, 'Bootstrap is closed. An admin was already created.');
+      }
       await db.prepare(
-        'UPDATE bootstrap_tokens SET used_at = now() WHERE id = ?'
-      ).run(row.id);
-      await recordAudit(userId, 'bootstrap.first-admin', 'user', userId, `First admin created: ${email}`);
+        `UPDATE users SET role = 'admin', session_version = session_version + 1 WHERE id = ?`
+      ).run(user.id);
+      await recordAudit(user.id, 'bootstrap.first-admin', 'user', user.id, `First admin created: ${user.email}`);
     });
 
-    // Issue a session for the new admin.
-    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    signSession(res, user, 'google');
-    res.json({ ok: true, user: publicUser(user) });
+    // Refresh user data and re-issue session with new admin role.
+    const updatedUser = await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    signSession(res, updatedUser, 'google');
+    res.json({ ok: true, user: publicUser(updatedUser) });
   } catch (err) {
     next(err);
   }

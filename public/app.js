@@ -68,6 +68,7 @@
     id: null,
     unread: 0,
     providers: { google: false, mock: false, email: false, emailConfigured: false, emailDevMode: false },
+    bootstrapAvailable: false,
     guestToken: null,
     guest: null,
     guestError: null,
@@ -607,11 +608,13 @@
         { view: 'search', label: 'Browse' },
         { view: 'reports', label: 'My report' },
         ...(isStaff() ? [{ view: 'desk', label: 'Staff desk' }] : []),
+        ...(state.bootstrapAvailable ? [{ act: 'bootstrap', label: 'Bootstrap' }] : []),
         { view: 'help', label: 'Help' }
       ]
       : [
         { view: 'search', label: 'Browse' },
         { act: 'how', label: 'How it works' },
+        ...(state.bootstrapAvailable ? [{ act: 'bootstrap', label: 'Bootstrap' }] : []),
         { view: 'help', label: 'Help' }
       ];
     const firstName = signedIn ? clean(state.user.name || '').split(/\s+/)[0] || 'there' : '';
@@ -761,7 +764,8 @@
       claim: viewClaim, login: viewLogin, alerts: viewAlerts, claims: viewClaims,
       reports: viewReports,
       desk: viewDesk, help: viewHelp, privacy: viewPrivacy, guest: viewGuest,
-      accessIntro: viewAccessIntro, reportDone: viewReportDone, claimDone: viewClaimDone
+      accessIntro: viewAccessIntro, reportDone: viewReportDone, claimDone: viewClaimDone,
+      bootstrap: viewBootstrap
     };
     return views[view] || viewHome;
   }
@@ -1744,6 +1748,56 @@
     </section>`;
   }
 
+  async function viewBootstrap() {
+    let status;
+    try {
+      status = await api('/api/auth/bootstrap/status');
+    } catch (err) {
+      return `<section class="panel">${messageBox('Bootstrap unavailable', err.message, 'warning')}<button type="button" data-go="home">Back to start</button></section>`;
+    }
+
+    if (!status.available) {
+      return `<section class="panel wide-panel">
+        ${crumbs([{ label: 'Home', go: 'home' }, 'Bootstrap'])}
+        <p class="eyebrow">First-admin bootstrap</p>
+        <h1>Bootstrap is closed</h1>
+        <p>${esc(status.message || 'An admin already exists or bootstrap is not configured.')}</p>
+        <p class="fine-print">Bootstrap can only run once, when the database contains zero administrators. It cannot be reopened.</p>
+        <div class="button-row"><button type="button" data-go="home">Back to start</button></div>
+      </section>`;
+    }
+
+    const signedIn = Boolean(state.user);
+    const google = state.providers.google;
+
+    return `<section class="auth-center">
+      ${crumbs([{ label: 'Home', go: 'home' }, 'Bootstrap'])}
+      <div class="panel auth-panel">
+        <p class="eyebrow">First-admin bootstrap</p>
+        <h1>Create the first admin</h1>
+        <p class="lede">This one-time setup creates the first administrator account for FindU. It can only run once, when no admin exists yet.</p>
+        <p class="fine-print"><b>Before starting:</b> you need the one-time bootstrap secret from the service owner. It is configured as a protected environment variable and is not stored in the database.</p>
+        ${!signedIn
+          ? `<div class="demo-box">
+              <p class="eyebrow">Step 1: Sign in with Google</p>
+              ${google
+                ? `<button type="button" class="google-button" data-act="google">Continue with Google</button><p class="field-note">After signing in, return to this page to enter the bootstrap secret.</p>`
+                : messageBox('Google sign-in is not configured', 'Google OAuth is not available on this server. Bootstrap cannot proceed.', 'warning')}
+            </div>`
+          : `<div class="demo-box">
+              <p class="eyebrow">Step 2: Enter the bootstrap secret</p>
+              <p class="fine-print">Signed in as ${esc(state.user.name)} (${esc(state.user.email)}). Enter the one-time secret to create the first admin account.</p>
+              <form id="bootstrap-form" class="stack-form compact">
+                <label>Bootstrap secret<input type="password" name="secret" maxlength="200" required autocomplete="off" placeholder="Enter the one-time bootstrap secret"></label>
+                <p class="field-note">Enter the secret provided by the service owner. It is never stored or logged.</p>
+                <button type="submit">${icon('check')}<span class="btn-label">Create admin account</span></button>
+              </form>
+            </div>`
+          }
+      </div>
+    </section>`;
+  }
+
   async function viewReportDone() {
     const r = state.createdReport;
     if (!r) return `<section class="panel">${messageBox('No report to show', 'Start a new report to see confirmation.', 'warning')}<button type="button" data-go="report" data-type="lost">Report an item</button></section>`;
@@ -2293,6 +2347,10 @@
         state.guest = null;
         state.guestError = null;
         render();
+        return;
+      }
+      if (act === 'bootstrap') {
+        go('bootstrap');
         return;
       }
       if (act === 'desk-tab') {
@@ -2970,6 +3028,18 @@
         return;
       }
 
+      if (form.id === 'bootstrap-form') {
+        const data = new FormData(form);
+        const r = await api('/api/auth/bootstrap/admin', {
+          method: 'POST',
+          body: { secret: clean(data.get('secret')) }
+        });
+        state.user = r.user;
+        toast('First admin account created.', 'success');
+        go('home');
+        return;
+      }
+
       if (form.id === 'verify-form') {
         const data = new FormData(form);
         const code = clean(data.get('code'));
@@ -3009,6 +3079,11 @@
     try {
       const providers = await api('/api/auth/providers');
       state.providers = Object.assign(state.providers, providers);
+    } catch (_err) { /* keep safe defaults */ }
+
+    try {
+      const bs = await api('/api/auth/bootstrap/status');
+      state.bootstrapAvailable = Boolean(bs.available);
     } catch (_err) { /* keep safe defaults */ }
 
     try {

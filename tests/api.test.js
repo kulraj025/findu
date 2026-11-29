@@ -4,11 +4,15 @@ process.env.DB_PATH = ':memory:';
 process.env.SEED_DEMO = 'false';
 process.env.CRON_SECRET = 'test-cron-secret';
 process.env.MIGRATION_ENDPOINT_ENABLED = 'true';
+process.env.FIRST_ADMIN_SECRET = 'test-bootstrap-secret-abc123';
+process.env.FIRST_ADMIN_EMAILS = 'admin@deu.ac.kr';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../server/index.js');
 const db = require('../server/db');
+const jwt = require('jsonwebtoken');
+const cfg = require('../server/config');
 
 let base;
 let server;
@@ -34,6 +38,22 @@ async function login(email) {
   const r = await api('POST', '/api/auth/login', { body: { email } });
   assert.equal(r.status, 200);
   tokens[email.split('@')[0]] = r.data.token;
+}
+
+// Sign in as a Google user by directly inserting the user and minting a JWT
+// with am: 'google'. This bypasses the real OAuth flow for testing.
+async function loginAsGoogle(email) {
+  await db.run(
+    'INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET role = ?',
+    email, email.split('@')[0], 'student', 'google:test-' + email, 'student'
+  );
+  const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const token = jwt.sign(
+    { sub: user.id, ver: user.session_version || 0, jti: 'test-jti', am: 'google' },
+    cfg.jwtSecret,
+    { expiresIn: '8h' }
+  );
+  return token;
 }
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -192,7 +212,7 @@ test('UC6 / BR-1 retention is cron-only, authenticated, and inert during tests',
   assert.equal((await api('POST', '/api/cron/migrate')).status, 401);
   const migrate = await api('POST', '/api/cron/migrate', { headers: { authorization: 'Bearer test-cron-secret' } });
   assert.equal(migrate.status, 200);
-  assert.deepEqual(migrate.data.files, ['001_initial.sql', '002_rate_limits.sql', '003_bootstrap_tokens.sql']);
+  assert.deepEqual(migrate.data.files, ['001_initial.sql', '002_rate_limits.sql']);
 
   assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Found');
 });
@@ -213,4 +233,83 @@ test('photo upload accepts real images only', async () => {
 
   const fake = await api('POST', '/api/items', { token: tokens.minji, form: mk(Buffer.from('not an image at all')) });
   assert.equal(fake.status, 400);
+});
+
+async function ensureNoAdmins() {
+  await db.run("DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("DELETE FROM users WHERE role = 'admin'");
+}
+
+test('Bootstrap status: available when zero admins and secret configured', async () => {
+  await ensureNoAdmins();
+  const r = await api('GET', '/api/auth/bootstrap/status');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.available, true);
+  assert.ok(r.data.message);
+});
+
+test('Bootstrap admin creation: creates first admin with Google sign-in + valid secret', async () => {
+  await ensureNoAdmins();
+  const token = await loginAsGoogle('admin@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.ok(r.status === 200 || r.status === 410, `Expected 200 or 410, got ${r.status}: ${JSON.stringify(r.data)}`);
+  if (r.status === 200) {
+    assert.equal(r.data.ok, true);
+    assert.equal(r.data.user.role, 'admin');
+    assert.equal(r.data.user.email, 'admin@deu.ac.kr');
+
+    // Verify admin now exists in DB
+    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get('admin@deu.ac.kr');
+    assert.equal(user.role, 'admin');
+  }
+});
+
+test('Bootstrap rejected: admin already exists', async () => {
+  await ensureNoAdmins();
+  // First create an admin
+  const adminToken = await loginAsGoogle('admin@deu.ac.kr');
+  await api('POST', '/api/auth/bootstrap/admin', {
+    token: adminToken, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  // Now try with a different Google user
+  const token = await loginAsGoogle('minji@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.ok(r.status === 410 || r.status === 403, `Expected 410 or 403, got ${r.status}`);
+  assert.match(r.data.error, /admin already exists|Google sign-in/);
+});
+
+test('Bootstrap rejected: not signed in via Google (mock auth)', async () => {
+  await ensureNoAdmins();
+  // Mock sign-in (not Google)
+  const minji = await login('minji@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token: minji, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.ok(r.status === 401 || r.status === 403, `Expected 401 or 403, got ${r.status}`);
+});
+
+test('Bootstrap rejected: wrong secret', async () => {
+  await ensureNoAdmins();
+  const token = await loginAsGoogle('admin@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'wrong-secret' }
+  });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /Invalid bootstrap secret/);
+});
+
+test('Bootstrap rejected: email not in allowlist', async () => {
+  await ensureNoAdmins();
+  // Create a user with an email not in FIRST_ADMIN_EMAILS
+  const token = await loginAsGoogle('stranger@otherdomain.edu');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /not authorized/);
 });

@@ -170,27 +170,18 @@ test('rate limiter enforces shared counters across invocations', async () => {
   await db.run('DELETE FROM rate_limits WHERE key = ?', key);
 });
 
-test('Migration 003 bootstrap_tokens is idempotent', async () => {
-  const { applyMigrations } = require('../server/migrate');
-  const db = require('../server/db');
-  // Clean slate: remove any prior migration record and table.
-  await db.run('DELETE FROM schema_migrations WHERE filename = ?', '003_bootstrap_tokens.sql');
-  await db.run('DROP TABLE IF EXISTS bootstrap_tokens');
-  // First run: should create the table.
-  const files1 = await applyMigrations(db);
-  assert.ok(files1.includes('003_bootstrap_tokens.sql'));
-  const row1 = await db.prepare(
-    "SELECT 1 FROM information_schema.tables WHERE table_name = 'bootstrap_tokens'"
-  ).get();
-  assert.ok(row1, 'bootstrap_tokens table should exist after first run');
-  // Second run: should skip (already in schema_migrations).
-  const files2 = await applyMigrations(db);
-  assert.ok(files2.includes('003_bootstrap_tokens.sql'));
-  const row2 = await db.prepare(
-    "SELECT 1 FROM information_schema.tables WHERE table_name = 'bootstrap_tokens'"
-  ).get();
-  assert.ok(row2, 'bootstrap_tokens table should still exist after second run');
-  // Clean up.
-  await db.run('DELETE FROM schema_migrations WHERE filename = ?', '003_bootstrap_tokens.sql');
-  await db.run('DROP TABLE IF EXISTS bootstrap_tokens');
+test('Bootstrap endpoints exist and are protected', () => {
+  const auth = read('server/auth.js');
+  assert.match(auth, /router\.get\('\/bootstrap\/status'/);
+  assert.match(auth, /router\.post\('\/bootstrap\/admin'/);
+  assert.match(auth, /requireAuth/);
+  assert.match(auth, /rateLimit\('bootstrap'/);
+  assert.match(auth, /failClosed: true/);
+  assert.match(auth, /FIRST_ADMIN_SECRET/);
+  assert.match(auth, /FIRST_ADMIN_EMAILS/);
+  assert.match(auth, /crypto\.timingSafeEqual/);
+  assert.match(auth, /authMethod !== 'google'/);
+  assert.match(auth, /role = 'admin'/);
+  const rateLimit = read('server/rateLimit.js');
+  assert.match(rateLimit, /bootstrap: 5/);
 });

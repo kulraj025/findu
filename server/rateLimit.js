@@ -11,7 +11,8 @@ const WINDOW_MS = 15 * 60 * 1000;
 const LIMITS = {
   api: 600,
   login: 30,
-  guest: 60
+  guest: 60,
+  bootstrap: 5
 };
 
 // Key prefix for different rate-limit buckets.
