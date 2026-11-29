@@ -14,9 +14,14 @@ if (!url) {
   process.exit(1);
 }
 const mode = process.env.VERIFY_MODE || (new URL(url).hostname === '127.0.0.1' || new URL(url).hostname === 'localhost' ? 'local' : 'deployed');
+// Vercel Authentication protects Preview URLs. Pass the Preview bypass token
+// locally as VERIFY_BYPASS_SECRET; it is sent as a request header only and is
+// never stored in source, GitHub or the deployment environment.
+const bypassSecret = process.env.VERIFY_BYPASS_SECRET;
 
 async function api(method, path, { token, body, form, headers = {} } = {}) {
   const h = { ...headers };
+  if (bypassSecret) h['x-vercel-protection-bypass'] = bypassSecret;
   if (token) h.authorization = `Bearer ${token}`;
   let payload;
   if (form) payload = form;

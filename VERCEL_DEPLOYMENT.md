@@ -133,11 +133,14 @@ Use a disposable preview deployment with its own database and Blob store. The ve
 VERIFY_URL=https://findu-preview.vercel.app \
 DATABASE_URL='postgresql://…/findu_preview' \
 JWT_SECRET='<same secret as the preview deployment>' \
+VERIFY_BYPASS_SECRET='<Preview Vercel Authentication bypass token>' \
 npm run verify:staging
 
 # Local disposable simulation (PGlite + in-memory object storage)
 VERIFY_MODE=local VERIFY_URL=http://127.0.0.1:3102 npm run verify:staging
 ```
+
+`VERIFY_BYPASS_SECRET` is only a local input to the verifier. It is sent as the `x-vercel-protection-bypass` request header so a protected Preview URL can be checked without making the deployment public. Do not put it in source, GitHub, Vercel env vars, or chat.
 
 It checks, in order:
 
