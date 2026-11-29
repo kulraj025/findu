@@ -3473,7 +3473,12 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
             ${timeline}
           </section>
           <div class="side-actions"><p class="eyebrow">Next step</p>${nextStep}</div>
-          <div class="button-row"><button type="button" data-go="search">Back to browse</button><button type="button" class="secondary" data-go="help">Need help?</button></div>
+          <div class="button-row">
+            ${mine
+              ? `<button type="button" data-act="edit-report" data-id="${item.id}">${icon('edit')}<span class="btn-label">Edit report</span></button><button type="button" class="secondary" data-act="delete-report" data-id="${item.id}">${icon('trash')}<span class="btn-label">Delete report</span></button>`
+              : `<button type="button" data-go="search">Back to browse</button><button type="button" class="secondary" data-go="help">Need help?</button>`
+            }
+          </div>
         </aside>
       </div>
     </section>`;
@@ -5038,6 +5043,65 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
           state.reportPhotoUrl = null;
         }
         render();
+        return;
+      }
+      if (act === 'edit-report') {
+        const id = Number(el.dataset.id);
+        // Pre-fill the draft with the existing item data and go to report view
+        const item = state.claimsAll.find((c) => c.itemId === id);
+        // We need to fetch the item to pre-fill the draft
+        api(`/api/items/${id}`).then(async (res) => {
+          const item = res.item;
+          state.reportDraft = draftDefaults();
+          state.reportDraft.type = item.type;
+          state.reportDraft.category = item.category;
+          state.reportDraft.title = item.title;
+          state.reportDraft.location = item.location;
+          state.reportDraft.eventDate = item.eventDate;
+          state.reportDraft.question = item.question || '';
+          state.reportDraft.answer = item.answer || '';
+          state.reportDraft.step = 0;
+          state.reportType = item.type;
+          state.reportStep = 0;
+          state.reportFile = null;
+          state.reportPhotoUrl = item.photoUrl;
+          toast('Edit your report.', 'info');
+          go('report');
+        }).catch((err) => toast(err.message, 'warning'));
+        return;
+      }
+      if (act === 'delete-report') {
+        const id = Number(el.dataset.id);
+        const answer = await openDialog({
+          title: 'Delete this report?',
+          message: 'Deleting this report will remove it from the public board permanently. This cannot be undone.',
+          confirmLabel: 'Delete report', cancelLabel: 'Keep report', danger: true
+        });
+        if (!answer.ok) return;
+        try {
+          await api(`/api/items/${id}`, { method: 'DELETE' });
+          toast('Report deleted.', 'success');
+          go('home');
+        } catch (err) {
+          toast(err.message, 'warning');
+        }
+        return;
+      }
+      if (act === 'withdraw-claim') {
+        const id = Number(el.dataset.id);
+        const answer = await openDialog({
+          title: 'Withdraw this claim?',
+          message: 'Withdrawing your claim will remove it from staff review. The item will be open for claims again. This cannot be undone.',
+          confirmLabel: 'Withdraw claim', cancelLabel: 'Keep claim', danger: true
+        });
+        if (!answer.ok) return;
+        try {
+          await api(`/api/items/${id}/claims`, { method: 'DELETE' });
+          toast('Claim withdrawn.', 'success');
+          go('claims');
+        } catch (err) {
+          toast(err.message, 'warning');
+        }
         return;
       }
     } catch (err) {

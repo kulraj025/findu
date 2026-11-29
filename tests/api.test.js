@@ -235,6 +235,159 @@ test('photo upload accepts real images only', async () => {
   assert.equal(fake.status, 400);
 });
 
+test('Edit own report: owner can edit open report, staff can edit, non-owner cannot', async () => {
+  const minji = tokens.minji;
+  const jun = tokens.jun;
+  const staff = tokens.staff;
+
+  // Minji creates a found report
+  const created = await api('POST', '/api/items', {
+    token: minji, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella', location: 'Library',
+      eventDate: today(), question: 'What color?', answer: 'black'
+    }
+  });
+  assert.equal(created.status, 201);
+  const itemId = created.data.item.id;
+
+  // Owner can edit title and location
+  const updated = await api('PUT', `/api/items/${itemId}`, {
+    token: minji, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella (leather)', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.item.title, 'Black umbrella (leather)');
+  assert.equal(updated.data.item.location, 'Library 2F');
+
+  // Staff can also edit
+  const staffEdit = await api('PUT', `/api/items/${itemId}`, {
+    token: staff, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella (leather)', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(staffEdit.status, 200);
+
+  // Non-owner (jun) cannot edit (returns 404 to hide item existence)
+  const notOwner = await api('PUT', `/api/items/${itemId}`, {
+    token: jun, body: {
+      type: 'found', category: 'Keys', title: 'Hacked title', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(notOwner.status, 404);
+
+  // Jun claims minji's found report (different users)
+  const claimed = await api('POST', `/api/items/${itemId}/claims`, { token: jun, body: { answer: 'black' } });
+  assert.equal(claimed.status, 201);
+
+  // Cannot edit after claim pending
+  const editClaimed = await api('PUT', `/api/items/${itemId}`, {
+    token: minji, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella (leather)', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(editClaimed.status, 409);
+});
+
+test('Delete own report: owner can delete if no claims, cannot delete if claims exist', async () => {
+  const minji = tokens.minji;
+  const jun = tokens.jun;
+
+  // Minji creates a found report with no claims
+  const created = await api('POST', '/api/items', {
+    token: minji, body: {
+      type: 'found', category: 'Other', title: 'Temp report', location: 'Gate 1',
+      eventDate: today(), question: 'What color?', answer: 'blue'
+    }
+  });
+  assert.equal(created.status, 201);
+  const itemId = created.data.item.id;
+
+  // Owner can delete
+  const del = await api('DELETE', `/api/items/${itemId}`, { token: minji });
+  assert.equal(del.status, 200);
+  assert.equal(del.data.ok, true);
+  assert.equal(del.data.id, itemId);
+
+  // Confirm deleted
+  const gone = await api('GET', `/api/items/${itemId}`, { token: minji });
+  assert.equal(gone.status, 404);
+
+  // Create another found report, add a claim by jun, then try to delete - should fail
+  const created2 = await api('POST', '/api/items', {
+    token: minji, body: {
+      type: 'found', category: 'Other', title: 'Temp report 2', location: 'Gate 1',
+      eventDate: today(), question: 'What color?', answer: 'blue'
+    }
+  });
+  assert.equal(created2.status, 201);
+  const itemId2 = created2.data.item.id;
+
+  await api('POST', `/api/items/${itemId2}/claims`, { token: jun, body: { answer: 'blue' } });
+  const delWithClaim = await api('DELETE', `/api/items/${itemId2}`, { token: minji });
+  assert.equal(delWithClaim.status, 409);
+
+  // Non-owner cannot delete (404 to hide item existence)
+  const notOwner = await api('DELETE', `/api/items/${itemId2}`, { token: jun });
+  assert.equal(notOwner.status, 404);
+});
+
+test('Withdraw pending claim: claimant can withdraw, item returns to Found', async () => {
+  const minji = tokens.minji;
+  const jun = tokens.jun;
+
+  // Jun creates a found report
+  const created = await api('POST', '/api/items', {
+    token: jun, body: {
+      type: 'found', category: 'Keys', title: 'Red keyring', location: 'Gate',
+      eventDate: today(), question: 'What color?', answer: 'blue'
+    }
+  });
+  assert.equal(created.status, 201);
+  const itemId = created.data.item.id;
+
+  // Minji claims
+  const claim = await api('POST', `/api/items/${itemId}/claims`, {
+    token: minji, body: { answer: 'blue' }
+  });
+  assert.equal(claim.status, 201);
+  const claimId = claim.data.claim.id;
+
+  // Item is now Claim Pending
+  const item = await api('GET', `/api/items/${itemId}`, { token: minji });
+  assert.equal(item.data.item.status, 'Claim Pending');
+
+  // Minji withdraws
+  const withdrawn = await api('DELETE', `/api/items/${itemId}/claims`, { token: minji });
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.data.ok, true);
+  assert.equal(withdrawn.data.id, claimId);
+
+  // Item returns to Found (no other pending claims)
+  const itemAfter = await api('GET', `/api/items/${itemId}`, { token: minji });
+  assert.equal(itemAfter.data.item.status, 'Found');
+
+  // Cannot withdraw again (no pending claim)
+  const withdrawnAgain = await api('DELETE', `/api/items/${itemId}/claims`, { token: minji });
+  assert.equal(withdrawnAgain.status, 404);
+
+  // Jun (owner) cannot claim their own item
+  const claimByOwner = await api('POST', `/api/items/${itemId}/claims`, {
+    token: jun, body: { answer: 'blue' }
+  });
+  assert.equal(claimByOwner.status, 409);
+
+  // Minji can claim again after withdrawing
+  const claimAgain = await api('POST', `/api/items/${itemId}/claims`, {
+    token: minji, body: { answer: 'blue' }
+  });
+  assert.equal(claimAgain.status, 201);
+});
+
 async function ensureNoAdmins() {
   await db.run("DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE role = 'admin')");
   await db.run("DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users WHERE role = 'admin')");
