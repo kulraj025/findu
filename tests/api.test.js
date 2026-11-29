@@ -186,6 +186,13 @@ test('UC6 / BR-1 retention is cron-only, authenticated, and inert during tests',
   assert.equal(cron.status, 200);
   assert.equal(cron.data.archived, 0);
   assert.equal(cron.data.enabled, false);
+
+  assert.equal((await api('GET', '/api/cron/migrate')).status, 401);
+  assert.equal((await api('POST', '/api/cron/migrate')).status, 401);
+  const migrate = await api('POST', '/api/cron/migrate', { headers: { authorization: 'Bearer test-cron-secret' } });
+  assert.equal(migrate.status, 200);
+  assert.deepEqual(migrate.data.files, ['001_initial.sql']);
+
   assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Found');
 });
 

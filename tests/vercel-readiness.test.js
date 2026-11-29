@@ -113,6 +113,8 @@ test('retention runs only through an authenticated cron endpoint', () => {
   assert.match(cron, /requireCronAuth/);
   assert.match(cron, /timingSafeEqual/);
   assert.match(cron, /archiveExpired\(\)/);
+  assert.match(cron, /router\.post\('\/migrate', requireCronAuth, runMigrations\)/);
+  assert.match(cron, /applyMigrations\(db\)/);
   const services = read('server/services.js');
   assert.match(services, /if \(!cfg\.retentionEnabled\)/);
 });

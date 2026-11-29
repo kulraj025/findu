@@ -3,7 +3,9 @@
 const crypto = require('crypto');
 const express = require('express');
 const cfg = require('../config');
+const db = require('../db');
 const { HttpError } = require('../util');
+const { applyMigrations } = require('../migrate');
 const { archiveExpired } = require('../services');
 
 const router = express.Router();
@@ -31,7 +33,16 @@ async function run(_req, res) {
   });
 }
 
+// One-shot/idempotent schema upgrade. Protected by the same secret as retention,
+// POST-only, and returns only migration filenames — never SQL, rows or secrets.
+async function runMigrations(_req, res) {
+  res.set('Cache-Control', 'no-store');
+  const files = await applyMigrations(db);
+  res.json({ ok: true, files, ranAt: new Date().toISOString() });
+}
+
 router.get('/retention', requireCronAuth, run);
 router.post('/retention', requireCronAuth, run);
+router.post('/migrate', requireCronAuth, runMigrations);
 
 module.exports = router;
