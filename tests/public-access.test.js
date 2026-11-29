@@ -3,6 +3,9 @@ process.env.NODE_ENV = 'test';
 process.env.DB_PATH = ':memory:';
 process.env.SEED_DEMO = 'false';
 process.env.MOCK_SSO = 'true'; // deliberately on: request-level public guards must still hold
+// Dummy non-secret values keep this test independent of local .env files.
+process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || 'test-client-id';
+process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || 'test-client-secret';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
