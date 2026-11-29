@@ -31,6 +31,14 @@ test('migrations preserve all data structures and add durable photo storage', ()
   assert.match(sql, /photo_url\s+TEXT/);
   assert.doesNotMatch(sql, /INSERT INTO users/i, 'migrations must not seed identities');
   assert.match(sql, /CONSTRAINT claim_owner_xor/);
+  assert.match(sql, /ALTER TABLE items ADD COLUMN IF NOT EXISTS is_demo/);
+  assert.match(sql, /ALTER TABLE items ADD COLUMN IF NOT EXISTS photo_url/);
+  assert.match(sql, /ALTER TABLE items ADD COLUMN IF NOT EXISTS match_hint/);
+  assert.match(sql, /ALTER TABLE settings ADD COLUMN IF NOT EXISTS updated_by/);
+  assert.ok(
+    sql.indexOf('ALTER TABLE settings ADD COLUMN IF NOT EXISTS updated_by') < sql.indexOf('INSERT INTO settings'),
+    'settings defaults must be inserted only after an old settings table is upgraded'
+  );
 });
 
 test('Vercel serves static files and routes only /api to the function', () => {

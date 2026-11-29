@@ -12,7 +12,6 @@ CREATE TABLE IF NOT EXISTS users (
   session_version INTEGER NOT NULL DEFAULT 0,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sso ON users(sso_id) WHERE sso_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS items (
   id          SERIAL PRIMARY KEY,
@@ -33,10 +32,6 @@ CREATE TABLE IF NOT EXISTS items (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_items_status   ON items(status);
-CREATE INDEX IF NOT EXISTS idx_items_category ON items(category);
-CREATE INDEX IF NOT EXISTS idx_items_type     ON items(type);
-CREATE INDEX IF NOT EXISTS idx_items_created  ON items(created_at DESC, id DESC);
 
 -- Capability tokens and verification codes are stored only as SHA-256 hashes.
 CREATE TABLE IF NOT EXISTS guest_access (
@@ -54,8 +49,6 @@ CREATE TABLE IF NOT EXISTS guest_access (
   revoked             INTEGER NOT NULL DEFAULT 0,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_guest_token ON guest_access(token_hash);
-CREATE INDEX IF NOT EXISTS idx_guest_item  ON guest_access(item_id);
 
 CREATE TABLE IF NOT EXISTS claims (
   id             SERIAL PRIMARY KEY,
@@ -75,9 +68,6 @@ CREATE TABLE IF NOT EXISTS claims (
     (claimant_id IS NULL AND guest_access_id IS NOT NULL)
   )
 );
-CREATE INDEX IF NOT EXISTS idx_claims_item   ON claims(item_id);
-CREATE INDEX IF NOT EXISTS idx_claims_access ON claims(guest_access_id);
-CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(decision, created_at);
 
 CREATE TABLE IF NOT EXISTS handovers (
   id        SERIAL PRIMARY KEY,
@@ -99,8 +89,6 @@ CREATE TABLE IF NOT EXISTS notifications (
     (user_id IS NULL AND guest_access_id IS NOT NULL)
   )
 );
-CREATE INDEX IF NOT EXISTS idx_notes_user  ON notifications(user_id, is_read);
-CREATE INDEX IF NOT EXISTS idx_notes_guest ON notifications(guest_access_id, is_read);
 
 CREATE TABLE IF NOT EXISTS audit_log (
   id          SERIAL PRIMARY KEY,
@@ -111,7 +99,6 @@ CREATE TABLE IF NOT EXISTS audit_log (
   detail      TEXT,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC);
 
 CREATE TABLE IF NOT EXISTS settings (
   key        TEXT PRIMARY KEY,
@@ -119,6 +106,77 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_by INTEGER REFERENCES users(id),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Additive upgrades for databases created by older FindU versions. CREATE TABLE
+-- IF NOT EXISTS cannot add missing columns, so every column added since the
+-- original schema is explicitly ensured here. These statements never drop or
+-- rewrite a table and never invent demo records.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sso_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE items ADD COLUMN IF NOT EXISTS photo_path TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS photo_url TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS is_guest INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS question TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS answer TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS match_hint TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE items ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS claimant_name TEXT;
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS claimant_email TEXT;
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS verification_method TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS code_hash TEXT;
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS code_expires_at TIMESTAMPTZ;
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS revoked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE guest_access ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS claimant_id INTEGER;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS guest_access_id INTEGER;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS claimant_name TEXT;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS claimant_email TEXT;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS decision TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS reason TEXT;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS decided_by INTEGER;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE handovers ADD COLUMN IF NOT EXISTS staff_id INTEGER;
+ALTER TABLE handovers ADD COLUMN IF NOT EXISTS handed_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS guest_access_id INTEGER;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS item_id INTEGER;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS is_read INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_id INTEGER;
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS target_type TEXT;
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS target_id INTEGER;
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS detail TEXT;
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS updated_by INTEGER;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sso ON users(sso_id) WHERE sso_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_items_status   ON items(status);
+CREATE INDEX IF NOT EXISTS idx_items_category ON items(category);
+CREATE INDEX IF NOT EXISTS idx_items_type     ON items(type);
+CREATE INDEX IF NOT EXISTS idx_items_created  ON items(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_guest_token ON guest_access(token_hash);
+CREATE INDEX IF NOT EXISTS idx_guest_item  ON guest_access(item_id);
+CREATE INDEX IF NOT EXISTS idx_claims_item   ON claims(item_id);
+CREATE INDEX IF NOT EXISTS idx_claims_access ON claims(guest_access_id);
+CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(decision, created_at);
+CREATE INDEX IF NOT EXISTS idx_notes_user  ON notifications(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_notes_guest ON notifications(guest_access_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC);
 
 -- Placeholder-only defaults; nothing here claims a real desk, hours or contact.
 INSERT INTO settings (key, value, updated_by)
