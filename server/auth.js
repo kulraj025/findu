@@ -66,6 +66,12 @@ function publicUser(u) {
   return { id: u.id, name: u.name, email: u.email, role: u.role };
 }
 
+// SHA-256 helper for bootstrap token hashing. Kept local to avoid importing
+// from guest.js (which would create a circular dependency through auth.js).
+function sha(s) {
+  return crypto.createHash('sha256').update(String(s)).digest('hex');
+}
+
 function signSession(res, user, method = 'mock') {
   const token = jwt.sign(
     { sub: user.id, ver: user.session_version || 0, jti: crypto.randomUUID(), am: method },
@@ -227,5 +233,101 @@ const requireRole = (...roles) => (req, _res, next) => {
 };
 
 router.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user) }));
+
+// One-time bootstrap status. Tells the frontend whether the first-admin
+// bootstrap flow is still open. Never returns the token or any secret.
+router.get('/bootstrap/status', async (_req, res) => {
+  const admin = await db.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").get();
+  const token = await db.prepare(
+    'SELECT 1 FROM bootstrap_tokens WHERE used_at IS NULL AND expires_at > now() LIMIT 1'
+  ).get();
+  res.json({
+    available: !admin && Boolean(token),
+    message: admin
+      ? 'An admin already exists. Bootstrap is closed.'
+      : !token
+        ? 'No unexpired bootstrap token. Generate one out-of-band (e.g. Neon SQL).'
+        : 'Bootstrap is open. Use your one-time token with Google sign-in.'
+  });
+});
+
+// One-time first-admin bootstrap. Bound to the owner's verified Google identity.
+// After any admin exists, this endpoint always returns 410 Gone.
+router.post('/bootstrap/admin', async (req, res, next) => {
+  try {
+    // Bootstrap is closed once any admin exists.
+    const existing = await db.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").get();
+    if (existing) {
+      throw new HttpError(410, 'Bootstrap is closed. An admin already exists.');
+    }
+
+    // Require a plaintext one-time token.
+    const { token } = req.body || {};
+    if (!token || typeof token !== 'string') {
+      throw new HttpError(400, 'A one-time bootstrap token is required.');
+    }
+
+    // Require Google OAuth verification. This binds bootstrap to the owner's
+    // verified Google identity and immutable subject.
+    if (!cfg.google.enabled) {
+      throw new HttpError(503, 'Google sign-in is not configured. Cannot bind bootstrap to owner identity.');
+    }
+    const { code, state } = req.body || {};
+    if (!code || !state) {
+      throw new HttpError(400, 'Google authorization code and state are required.');
+    }
+
+    const expectedState = req.cookies && req.cookies[STATE_COOKIE];
+    res.clearCookie(STATE_COOKIE, { path: '/', ...(cfg.cookieDomain ? { domain: cfg.cookieDomain } : {}) });
+    if (!expectedState || !state || expectedState !== state) {
+      throw new HttpError(400, 'Bootstrap sign-in check failed. Please try again.');
+    }
+
+    const { tokens } = await oauth.getToken(code);
+    const ticket = await oauth.verifyIdToken({ idToken: tokens.id_token, audience: cfg.google.clientId });
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email || payload.email_verified !== true) {
+      throw new HttpError(400, 'Your Google email is not verified.');
+    }
+
+    const email = payload.email.toLowerCase();
+    const domain = email.split('@')[1];
+    const allowed = cfg.google.allowedDomains.map((d) => d.replace(/^@/, '').toLowerCase());
+    if (!allowed.includes(domain)) {
+      throw new HttpError(403, `Please sign in with a ${cfg.google.allowedDomain} account.`);
+    }
+
+    // Find and consume the bootstrap token.
+    const tokenHash = sha(`${token}:${email}`);
+    const row = await db.prepare(
+      'SELECT * FROM bootstrap_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > now()'
+    ).get(tokenHash);
+    if (!row) {
+      throw new HttpError(400, 'Invalid or expired bootstrap token.');
+    }
+    if (row.owner_email !== email) {
+      throw new HttpError(403, 'This bootstrap token is not for your email address.');
+    }
+
+    // Create the first admin within a transaction, consume the token, and audit.
+    await db.transaction(async () => {
+      const info = await db.prepare(
+        `INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, 'admin', ?)`
+      ).run(email, payload.name || email.split('@')[0], 'google:' + payload.sub);
+      const userId = Number(info.lastInsertRowid);
+      await db.prepare(
+        'UPDATE bootstrap_tokens SET used_at = now() WHERE id = ?'
+      ).run(row.id);
+      await recordAudit(userId, 'bootstrap.first-admin', 'user', userId, `First admin created: ${email}`);
+    });
+
+    // Issue a session for the new admin.
+    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    signSession(res, user, 'google');
+    res.json({ ok: true, user: publicUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
 
 module.exports = { router, requireAuth, requireRole, publicUser, currentUser, SESSION_COOKIE };
