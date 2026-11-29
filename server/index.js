@@ -31,6 +31,9 @@ try {
 app.use(helmet({
   referrerPolicy: { policy: 'no-referrer' },
   crossOriginResourcePolicy: { policy: 'same-origin' },
+  hsts: cfg.isProd || cfg.onVercel
+    ? { maxAge: 31536000, includeSubDomains: true, preload: true }
+    : false,
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],

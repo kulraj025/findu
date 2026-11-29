@@ -125,3 +125,11 @@ test('a production data gate detects the known local smoke fixture pattern', () 
   assert.match(gate, /demoItems/);
   assert.match(gate, /localDemoUsersPresent/);
 });
+
+test('migration endpoint is disabled by default behind an explicit flag', () => {
+  const config = read('server/config.js');
+  assert.match(config, /migrationEnabled/);
+  const cron = read('server/routes/cron.js');
+  assert.match(cron, /migrationEnabled/);
+  assert.match(cron, /404.*Migration endpoint is disabled/);
+});

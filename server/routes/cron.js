@@ -48,8 +48,12 @@ function databaseHint(code) {
 
 // One-shot/idempotent schema upgrade. Protected by the same secret as retention,
 // POST-only, and returns only migration filenames — never SQL, rows or secrets.
+// Disabled by default; enable with MIGRATION_ENDPOINT_ENABLED=true.
 async function runMigrations(_req, res) {
   res.set('Cache-Control', 'no-store');
+  if (!cfg.migrationEnabled) {
+    return res.status(404).json({ error: 'Migration endpoint is disabled on this instance.' });
+  }
   try {
     const files = await applyMigrations(db);
     res.json({ ok: true, files, ranAt: new Date().toISOString() });

@@ -1,7 +1,7 @@
 // Shared validation + insert for authenticated and guest reports.
 const db = require('./db');
 const cfg = require('./config');
-const { bad, clean, validDate } = require('./util');
+const { bad, clean, validDate, assertNoPii } = require('./util');
 const { runMatching } = require('./services');
 
 function validateItemInput(b) {
@@ -21,6 +21,10 @@ function validateItemInput(b) {
   if (type === 'found' && (question.length < 5 || !answer)) {
     throw bad('Found items need a verification question and its answer');
   }
+  // Public fields must not contain phone numbers, ID numbers, or room numbers.
+  assertNoPii(title, 'Description');
+  assertNoPii(location, 'Area');
+  assertNoPii(question, 'Ownership question');
   return { type, category, title, location, eventDate, question, answer };
 }
 

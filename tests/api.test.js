@@ -3,6 +3,7 @@ process.env.NODE_ENV = 'test';
 process.env.DB_PATH = ':memory:';
 process.env.SEED_DEMO = 'false';
 process.env.CRON_SECRET = 'test-cron-secret';
+process.env.MIGRATION_ENDPOINT_ENABLED = 'true';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

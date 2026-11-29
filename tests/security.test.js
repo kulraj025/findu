@@ -135,3 +135,87 @@ test('a mismatched proof answer cannot be approved without a recorded override',
   const item = await api('GET', `/api/public/items/${found.data.item.id}`);
   assert.equal(item.status, 404, 'approved-but-unhanded cases are not public board records');
 });
+
+test('public fields reject phone numbers and ID numbers', async () => {
+  const jun = await login('jun@deu.ac.kr');
+  const badPhone = await api('POST', '/api/items', {
+    token: jun, body: {
+      type: 'lost', category: 'Other', title: 'My phone', location: 'Gate 1',
+      eventDate: today(), answer: ''
+    }
+  });
+  // title "My phone" contains no phone number; should pass validation structurally
+  // but a real phone number should be blocked.
+  const withPhone = await api('POST', '/api/items', {
+    token: jun, body: {
+      type: 'lost', category: 'Other', title: 'Call me 555-123-4567', location: 'Gate 1',
+      eventDate: today(), answer: ''
+    }
+  });
+  assert.equal(withPhone.status, 400);
+  assert.match(withPhone.data.error, /phone number/i);
+
+  const withId = await api('POST', '/api/items', {
+    token: jun, body: {
+      type: 'lost', category: 'Other', title: 'Bag 202400123', location: 'Gate 1',
+      eventDate: today(), answer: ''
+    }
+  });
+  assert.equal(withId.status, 400);
+  assert.match(withId.data.error, /ID number/i);
+
+  const clean = await api('POST', '/api/items', {
+    token: jun, body: {
+      type: 'lost', category: 'Other', title: 'Black umbrella', location: 'Gate 1',
+      eventDate: today(), answer: ''
+    }
+  });
+  assert.equal(clean.status, 201, clean.data.error);
+});
+
+test('EXIF metadata is stripped from JPEG uploads', async () => {
+  const { stripJpegExif } = require('../server/upload');
+  // Build a minimal JPEG with SOI, APP1 Exif segment, and SOI-like end.
+  const exifIdent = Buffer.from('Exif\0\0', 'utf8');
+  const app1Payload = Buffer.concat([exifIdent, Buffer.from([0x4d, 0x4d, 0, 42])]);
+  const app1Seg = Buffer.concat([
+    Buffer.from([0xff, 0xe1]),
+    Buffer.from([0x00, (2 + app1Payload.length) & 0xff]),
+    app1Payload
+  ]);
+  const jpeg = Buffer.concat([
+    Buffer.from([0xff, 0xd8]), // SOI
+    app1Seg,
+    Buffer.from([0xff, 0xd9]) // EOI
+  ]);
+  const stripped = stripJpegExif(jpeg);
+  // The APP1 Exif segment must be gone.
+  assert.ok(!stripped.subarray(2).includes(exifIdent), 'Exif identifier must be removed');
+  // SOI and EOI must remain.
+  assert.equal(stripped[0], 0xff);
+  assert.equal(stripped[1], 0xd8);
+  assert.equal(stripped[stripped.length - 2], 0xff);
+  assert.equal(stripped[stripped.length - 1], 0xd9);
+});
+
+test('JPEG without Exif passes through unchanged', async () => {
+  const { stripJpegExif } = require('../server/upload');
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+  const stripped = stripJpegExif(jpeg);
+  assert.equal(stripped.length, jpeg.length);
+});
+
+test('PNG textual metadata chunks are stripped', async () => {
+  const { stripPngMetadata } = require('../server/upload');
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const textChunk = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x0c]), // length 12
+    Buffer.from('tEXt'), // type
+    Buffer.from('GPS\0coordinates\0'), // keyword + null + text
+    Buffer.from([0x5a, 0x1c, 0x07, 0x7b]) // CRC (dummy)
+  ]);
+  const png = Buffer.concat([sig, textChunk]);
+  const stripped = stripPngMetadata(png);
+  assert.ok(!stripped.includes(Buffer.from('tEXt')), 'tEXt chunk must be removed');
+  assert.ok(stripped.subarray(0, 8).equals(sig), 'PNG signature must remain');
+});

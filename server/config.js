@@ -106,6 +106,7 @@ module.exports = {
     bucket: process.env.BLOB_BUCKET_NAME || 'findu-uploads'
   },
   cronSecret: process.env.CRON_SECRET || '',
+  migrationEnabled: process.env.MIGRATION_ENDPOINT_ENABLED === 'true',
   categories: ['Electronics', 'Wallet or card', 'Keys', 'Bag', 'Clothing', 'Other'],
   roles: ['student', 'staff', 'admin'],
   maxPhotoBytes: 2 * 1024 * 1024
