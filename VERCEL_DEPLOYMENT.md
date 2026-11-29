@@ -36,7 +36,7 @@ Create two independent sets of resources. Do not share a database, Blob store, O
    - `https://<preview-host>/api/auth/google/callback`
    - `https://<production-domain>/api/auth/google/callback`
    Add the owner-approved test users. `localhost:3100/api/auth/google/callback` stays for local development only.
-4. **Brevo** account and verified sender identity for guest claim/report email. `EMAIL_DEV_MODE` must be absent/false on both deployed environments.
+4. **Resend** account with a verified sending domain and API key for guest claim/report email. `EMAIL_PROVIDER=resend` and `RESEND_API_KEY` are recommended; `EMAIL_PROVIDER=brevo` with `BREVO_API_KEY` remains supported for existing installs. `EMAIL_DEV_MODE` must be absent/false on both deployed environments.
 5. **Stable HTTPS domain** for production. `PUBLIC_URL` and `GOOGLE_REDIRECT_URI` must use it.
 
 ## 4. Environment variables
@@ -59,7 +59,10 @@ Set these in Vercel (Project Settings → Environment Variables), scoped to Prev
 | `GOOGLE_ALLOWED_DOMAINS` | Required | Required | Comma-separated, owner-approved campus domains. Default local list is not a production policy. |
 | `GOOGLE_ALLOWED_DOMAIN` | Optional | Optional | Display/legacy single-domain hint. |
 | `GOOGLE_ALLOW_ANY_DOMAIN` | Must be false | Must be false | Production boot fails if true. |
-| `BREVO_API_KEY`, `EMAIL_FROM` | Required | Required | Guest claims are refused when email is not configured. |
+| `EMAIL_PROVIDER` | Recommended | Recommended | `resend` or `brevo`; defaults to `brevo` for backward compatibility. |
+| `RESEND_API_KEY` | Required if `EMAIL_PROVIDER=resend` | Required if `EMAIL_PROVIDER=resend` | Recommended provider; no phone verification in signup. |
+| `BREVO_API_KEY` | Required if `EMAIL_PROVIDER=brevo` | Required if `EMAIL_PROVIDER=brevo` | Legacy option for existing installs. |
+| `EMAIL_FROM` | Required | Required | Must be at a verified provider domain. |
 | `EMAIL_FROM_NAME` | Optional | Optional | Default `FindU`. |
 | `EMAIL_DEV_MODE` | false/absent | false/absent | Production boot fails if true. |
 | `SESSION_COOKIE_DOMAIN` | Optional | Optional | Only set for an intentional parent HTTPS domain. |

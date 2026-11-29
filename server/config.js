@@ -7,6 +7,9 @@ const isProd = process.env.NODE_ENV === 'production';
 const onVercel = Boolean(process.env.VERCEL);
 const port = Number(process.env.PORT) || 3000;
 const publicUrl = process.env.PUBLIC_URL || `http://localhost:${port}`;
+const emailProvider = (process.env.EMAIL_PROVIDER || 'brevo').toLowerCase();
+const emailApiKeyName = emailProvider === 'resend' ? 'RESEND_API_KEY' : 'BREVO_API_KEY';
+const emailApiKey = process.env[emailApiKeyName] || '';
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -23,8 +26,10 @@ if (isProd || onVercel) {
   assert(process.env.EMAIL_DEV_MODE !== 'true', 'EMAIL_DEV_MODE must be false in production');
   assert(Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set in production');
-  assert(Boolean(process.env.BREVO_API_KEY && process.env.EMAIL_FROM),
-    'BREVO_API_KEY and EMAIL_FROM must be set before a production deployment');
+  assert(['brevo', 'resend'].includes(emailProvider),
+    'EMAIL_PROVIDER must be brevo or resend');
+  assert(Boolean(emailApiKey && process.env.EMAIL_FROM),
+    `${emailApiKeyName} and EMAIL_FROM must be set before a production deployment`);
 }
 
 if (isProd) {
@@ -41,7 +46,7 @@ if (isProd) {
 
 const clientId = process.env.GOOGLE_CLIENT_ID || '';
 const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
-const emailConfigured = Boolean(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
+const emailConfigured = Boolean(emailApiKey && process.env.EMAIL_FROM);
 const googleAllowedDomains = (process.env.GOOGLE_ALLOWED_DOMAINS || (isProd || onVercel ? '' : 'campus.edu,deu.ac.kr'))
   .split(',')
   .map((d) => d.trim().replace(/^@/, '').toLowerCase())
@@ -84,8 +89,9 @@ module.exports = {
   },
   email: {
     configured: emailConfigured,
+    provider: emailProvider,
     devMode: process.env.EMAIL_DEV_MODE === 'true' && !isProd && !onVercel && !emailConfigured,
-    apiKey: process.env.BREVO_API_KEY || '',
+    apiKey: emailApiKey,
     from: process.env.EMAIL_FROM || '',
     fromName: process.env.EMAIL_FROM_NAME || 'FindU'
   },

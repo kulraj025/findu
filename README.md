@@ -54,12 +54,15 @@ Guest reports work without email. Updates and guest claims require a working pro
 Add to `.env`:
 
 ```env
-BREVO_API_KEY=your-brevo-api-key
-EMAIL_FROM=findu@example.org
+EMAIL_PROVIDER=resend
+RESEND_API_KEY=your-resend-api-key
+EMAIL_FROM=findu@your-verified-domain.edu
 EMAIL_FROM_NAME=FindU
 ```
 
-Without these, `POST /api/guest/reports` still saves the report and returns `emailSent: false`, `delivery: "not_configured"`. The browser clearly says no email was sent.
+`EMAIL_PROVIDER=brevo` with `BREVO_API_KEY` is still supported for existing installations.
+
+Without a configured provider and sender, `POST /api/guest/reports` still saves the report and returns `emailSent: false`, `delivery: "not_configured"`. The browser clearly says no email was sent.
 
 For local development only, `EMAIL_DEV_MODE=true` shows a 6-digit code on screen instead of sending email. It is refused in production. It never claims delivery.
 

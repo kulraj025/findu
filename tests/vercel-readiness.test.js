@@ -74,6 +74,16 @@ test('production configuration blocks demo access and requires deployment secret
   assert.match(auth, /publicRequest\(req\)[\s\S]{0,120}cfg\.isProd \|\| cfg\.onVercel/);
 });
 
+test('email delivery supports Resend without requiring Brevo', () => {
+  const config = read('server/config.js');
+  assert.match(config, /EMAIL_PROVIDER/);
+  assert.match(config, /RESEND_API_KEY/);
+
+  const email = read('server/email.js');
+  assert.match(email, /api\.resend\.com\/emails/);
+  assert.match(email, /authorization: `Bearer \$\{cfg\.email\.apiKey\}`/);
+});
+
 test('retention runs only through an authenticated cron endpoint', () => {
   const cron = read('server/routes/cron.js');
   assert.match(cron, /requireCronAuth/);
