@@ -84,6 +84,13 @@ test('email delivery supports Resend without requiring Brevo', () => {
   assert.match(email, /authorization: `Bearer \$\{cfg\.email\.apiKey\}`/);
 });
 
+test('public preview boots without email while claims remain refused', () => {
+  const config = read('server/config.js');
+  assert.match(config, /Guest claims stay refused while absent/);
+  const guest = read('server/routes/guest.js');
+  assert.match(guest, /503, 'Guest claims need email confirmation/);
+});
+
 test('retention runs only through an authenticated cron endpoint', () => {
   const cron = read('server/routes/cron.js');
   assert.match(cron, /requireCronAuth/);

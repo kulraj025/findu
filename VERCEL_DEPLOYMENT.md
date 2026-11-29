@@ -60,9 +60,9 @@ Set these in Vercel (Project Settings → Environment Variables), scoped to Prev
 | `GOOGLE_ALLOWED_DOMAIN` | Optional | Optional | Display/legacy single-domain hint. |
 | `GOOGLE_ALLOW_ANY_DOMAIN` | Must be false | Must be false | Production boot fails if true. |
 | `EMAIL_PROVIDER` | Recommended | Recommended | `resend` or `brevo`; defaults to `brevo` for backward compatibility. |
-| `RESEND_API_KEY` | Required if `EMAIL_PROVIDER=resend` | Required if `EMAIL_PROVIDER=resend` | Recommended provider; no phone verification in signup. |
-| `BREVO_API_KEY` | Required if `EMAIL_PROVIDER=brevo` | Required if `EMAIL_PROVIDER=brevo` | Legacy option for existing installs. |
-| `EMAIL_FROM` | Required | Required | Must be at a verified provider domain. |
+| `RESEND_API_KEY` | Required for claims if `EMAIL_PROVIDER=resend` | Required for claims if `EMAIL_PROVIDER=resend` | Recommended provider; no phone verification in signup. |
+| `BREVO_API_KEY` | Required for claims if `EMAIL_PROVIDER=brevo` | Required for claims if `EMAIL_PROVIDER=brevo` | Legacy option for existing installs. |
+| `EMAIL_FROM` | Required for claims | Required for claims | Must be at a verified provider domain. Public browse/report still works while email is absent. |
 | `EMAIL_FROM_NAME` | Optional | Optional | Default `FindU`. |
 | `EMAIL_DEV_MODE` | false/absent | false/absent | Production boot fails if true. |
 | `SESSION_COOKIE_DOMAIN` | Optional | Optional | Only set for an intentional parent HTTPS domain. |

@@ -28,8 +28,13 @@ if (isProd || onVercel) {
     'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set in production');
   assert(['brevo', 'resend'].includes(emailProvider),
     'EMAIL_PROVIDER must be brevo or resend');
-  assert(Boolean(emailApiKey && process.env.EMAIL_FROM),
-    `${emailApiKeyName} and EMAIL_FROM must be set before a production deployment`);
+  // Email can be deferred for a public read/report preview. If either half of
+  // the provider config is present, require both so a broken setup is not
+  // silently treated as unconfigured. Guest claims stay refused while absent.
+  if (emailApiKey || process.env.EMAIL_FROM) {
+    assert(Boolean(emailApiKey && process.env.EMAIL_FROM),
+      `${emailApiKeyName} and EMAIL_FROM must be set together`);
+  }
 }
 
 if (isProd) {
