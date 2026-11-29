@@ -47,7 +47,9 @@ test('Vercel serves static files and routes only /api to the function', () => {
 
 test('Express never uses static middleware or disk uploads on Vercel', () => {
   const entry = read('api/index.js');
-  assert.match(entry, /module\.exports = require\('\.\.\/server\/index'\)/);
+  assert.match(entry, /require\('\.\.\/server\/index'\)/);
+  assert.match(entry, /module\.exports = app/);
+  assert.match(entry, /Server configuration error/);
 
   const index = read('server/index.js');
   assert.ok(!/app\.use\('\/uploads'/.test(index));

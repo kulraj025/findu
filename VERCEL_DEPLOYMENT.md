@@ -113,6 +113,8 @@ vercel                    # preview
 vercel --prod             # production, only with approval
 ```
 
+When importing from GitHub, select **`feat/findu-vercel-prep`**, not `main`. `main` does not contain `api/index.js` or `vercel.json`; a Preview built from `main` will serve the static shell but every `/api/*` request will return Vercel `404 NOT_FOUND`.
+
 ## 7. Retention job
 
 `GET /api/cron/retention` (or POST) requires `Authorization: Bearer $CRON_SECRET`. It:
