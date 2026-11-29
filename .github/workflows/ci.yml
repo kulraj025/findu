@@ -1,0 +1,48 @@
+name: FindU CI
+
+# CI only. Vercel Git integration performs Preview deploys when the feature
+# branch is pushed. No Vercel token, database URL or storage token is stored
+# in GitHub Actions.
+
+on:
+  push:
+    branches:
+      - feat/findu-vercel-prep
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit high-severity dependencies
+        run: npm audit --audit-level=high
+
+      - name: Run tests and rebuild generated frontend
+        run: npm test
+
+      - name: Verify generated frontend is committed
+        run: git diff --exit-code -- public/index.html
+
+      - name: Verify clean source data gate
+        run: npm run verify:data

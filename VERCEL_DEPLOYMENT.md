@@ -183,4 +183,18 @@ Keep the app in preview until all of these are confirmed by the owner:
 7. Durable rate limiting and a formal security review are completed.
 8. Real Vercel staging verification (section 8) passes.
 
-No commit or push was made. No real records were changed or deleted.
+## 11. GitHub CI/CD for Preview updates
+
+`.github/workflows/ci.yml` runs on every push to `feat/findu-vercel-prep` and on pull requests into `main`. It performs `npm ci`, a high-severity dependency audit, `npm test`, a generated-frontend freshness check, and the clean local data gate. It does **not** deploy and stores **no secrets**.
+
+Automatic Preview deploys are handled by Vercel Git integration:
+
+1. In Vercel Project Settings → Git, connect `kulraj025/findu`.
+2. Keep `main` as the Production Branch, but do not push/deploy `main` until explicitly approved.
+3. Enable Preview deployments for `feat/findu-vercel-prep`.
+4. Keep Vercel Authentication on Preview deployments.
+5. Do not add Vercel tokens or env secrets to GitHub Actions.
+
+After each push to the feature branch, GitHub Actions verifies source; Vercel builds a new private Preview from that same commit. Production is never promoted by this workflow.
+
+No real records were changed or deleted.
