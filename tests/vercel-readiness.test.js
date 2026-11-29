@@ -1,0 +1,89 @@
+// Static deployment gates: these checks do not deploy or touch any database.
+process.env.NODE_ENV = 'test';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+
+test('dependencies replace SQLite with managed Postgres and durable blob storage', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.dependencies['better-sqlite3'], undefined);
+  assert.ok(pkg.dependencies.pg);
+  assert.ok(pkg.dependencies['@vercel/blob']);
+  assert.ok(pkg.dependencies['@electric-sql/pglite']);
+  assert.ok(pkg.scripts.migrate);
+  assert.ok(pkg.scripts['verify:data']);
+  assert.ok(pkg.scripts['verify:staging']);
+});
+
+test('migrations preserve all data structures and add durable photo storage', () => {
+  const sql = fs.readdirSync(path.join(root, 'migrations'))
+    .filter((f) => f.endsWith('.sql'))
+    .map((f) => fs.readFileSync(path.join(root, 'migrations', f), 'utf8'))
+    .join('\n');
+  for (const table of ['users', 'items', 'guest_access', 'claims', 'handovers', 'notifications', 'audit_log', 'settings']) {
+    assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
+  }
+  assert.match(sql, /photo_url\s+TEXT/);
+  assert.doesNotMatch(sql, /INSERT INTO users/i, 'migrations must not seed identities');
+  assert.match(sql, /CONSTRAINT claim_owner_xor/);
+});
+
+test('Vercel serves static files and routes only /api to the function', () => {
+  const vercel = JSON.parse(read('vercel.json'));
+  assert.equal(vercel.outputDirectory, 'public');
+  assert.match(vercel.buildCommand, /npm run build/);
+  assert.ok(vercel.routes.some((r) => r.src === '/api/(.*)' && r.dest === '/api/index.js'));
+  const filesystem = vercel.routes.findIndex((r) => r.handle === 'filesystem');
+  const spa = vercel.routes.findIndex((r) => r.src === '/(.*)' && r.dest === '/index.html');
+  assert.ok(filesystem >= 0 && spa > filesystem, 'filesystem must be checked before SPA fallback');
+  assert.ok(vercel.headers.some((h) => h.source === '/guest/(.*)' && h.headers.some((x) => x.key === 'Cache-Control')));
+  assert.ok(vercel.crons.some((c) => c.path === '/api/cron/retention'));
+});
+
+test('Express never uses static middleware or disk uploads on Vercel', () => {
+  const entry = read('api/index.js');
+  assert.match(entry, /module\.exports = require\('\.\.\/server\/index'\)/);
+
+  const index = read('server/index.js');
+  assert.ok(!/app\.use\('\/uploads'/.test(index));
+  assert.match(index, /if \(!cfg\.onVercel && process\.env\.NODE_ENV !== 'production'\)/);
+  assert.doesNotMatch(index, /archiveExpired\(\)|setInterval|setTimeout/);
+
+  const upload = read('server/upload.js');
+  assert.match(upload, /@vercel\/blob/);
+  assert.match(upload, /memoryObjects/);
+  assert.doesNotMatch(upload, /writeFileSync|UPLOAD_DIR/);
+});
+
+test('production configuration blocks demo access and requires deployment secrets', () => {
+  const config = read('server/config.js');
+  for (const required of ['JWT_SECRET', 'DATABASE_URL', 'BLOB_READ_WRITE_TOKEN', 'CRON_SECRET', 'MOCK_SSO', 'GOOGLE_ALLOW_ANY_DOMAIN']) {
+    assert.match(config, new RegExp(required));
+  }
+  assert.match(config, /MOCK_SSO must never be enabled on a deployed instance/);
+  assert.match(config, /Deployed instances must use STORAGE_DRIVER=blob/);
+
+  const auth = read('server/auth.js');
+  assert.match(auth, /publicRequest\(req\)[\s\S]{0,120}cfg\.isProd \|\| cfg\.onVercel/);
+});
+
+test('retention runs only through an authenticated cron endpoint', () => {
+  const cron = read('server/routes/cron.js');
+  assert.match(cron, /requireCronAuth/);
+  assert.match(cron, /timingSafeEqual/);
+  assert.match(cron, /archiveExpired\(\)/);
+  const services = read('server/services.js');
+  assert.match(services, /if \(!cfg\.retentionEnabled\)/);
+});
+
+test('a production data gate detects the known local smoke fixture pattern', () => {
+  const gate = read('scripts/verify-production-data.js');
+  assert.match(gate, /smoke\|fixture\|test item\|demo/);
+  assert.match(gate, /demoItems/);
+  assert.match(gate, /localDemoUsersPresent/);
+});

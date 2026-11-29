@@ -2,11 +2,10 @@
 process.env.NODE_ENV = 'test';
 process.env.DB_PATH = ':memory:';
 process.env.SEED_DEMO = 'false';
+process.env.CRON_SECRET = 'test-cron-secret';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
 const app = require('../server/index.js');
 const db = require('../server/db');
 
@@ -21,13 +20,13 @@ test.before(async () => {
 });
 test.after(() => server.close());
 
-async function api(method, url, { token, body, form } = {}) {
-  const headers = {};
-  if (token) headers.authorization = 'Bearer ' + token;
+async function api(method, url, { token, body, form, headers = {} } = {}) {
+  const headersOut = { ...headers };
+  if (token) headersOut.authorization = 'Bearer ' + token;
   let payload;
   if (form) payload = form;
-  else if (body) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body); }
-  const res = await fetch(base + url, { method, headers, body: payload });
+  else if (body) { headersOut['content-type'] = 'application/json'; payload = JSON.stringify(body); }
+  const res = await fetch(base + url, { method, headers: headersOut, body: payload });
   return { status: res.status, data: await res.json().catch(() => ({})) };
 }
 async function login(email) {
@@ -45,6 +44,36 @@ test('FR-9 login: only university emails, roles come from the database', async (
   assert.equal(me.data.user.role, 'staff');
   assert.equal((await api('GET', '/api/auth/me', { token: tokens.minji })).data.user.role, 'student');
   assert.equal((await api('GET', '/api/items')).status, 401);
+});
+
+test('strict demo identities: campus.edu accounts use database roles', async () => {
+  const student = await api('POST', '/api/auth/login', { body: { email: 'min-ji@campus.edu' } });
+  assert.equal(student.status, 200);
+  assert.equal(student.data.user.name, 'Min-ji');
+  assert.equal(student.data.user.role, 'student');
+
+  const staffUser = await api('POST', '/api/auth/login', { body: { email: 'staff@campus.edu' } });
+  assert.equal(staffUser.status, 200);
+  assert.equal(staffUser.data.user.role, 'staff');
+  assert.equal((await api('POST', '/api/auth/login', { body: { email: 'student@gmail.com' } })).status, 400);
+});
+
+test('signed-in owners can mint and revoke private report links', async () => {
+  const created = await api('POST', '/api/items', { token: tokens.minji, body: {
+    type: 'lost', category: 'Other', title: 'Link control test item',
+    location: 'Library', eventDate: today() } });
+  assert.equal(created.status, 201);
+  const id = created.data.item.id;
+
+  const link = await api('POST', `/api/items/${id}/report-link`, { token: tokens.minji, body: {} });
+  assert.equal(link.status, 201);
+  assert.match(link.data.link, /\/guest\/[A-Za-z0-9_-]{43}\?verify=1$/);
+  assert.ok(!JSON.stringify(link.data).includes('token_hash'));
+  assert.equal((await api('POST', `/api/items/${id}/report-link`, { token: tokens.jun, body: {} })).status, 404);
+
+  const revoked = await api('POST', `/api/items/${id}/report-link/revoke`, { token: tokens.minji, body: {} });
+  assert.equal(revoked.status, 200);
+  assert.equal((await api('GET', `/api/guest/access/${link.data.token}`)).status, 403);
 });
 
 test('FR-1 / FR-2 validation', async () => {
@@ -136,16 +165,28 @@ test('UC4 + UC5 approve, unmask contact, hand over, stats (BR-2, BR-4, BO-1)', a
   assert.equal((await api('GET', '/api/admin/stats', { token: tokens.minji })).status, 403);
 });
 
-test('UC6 / BR-1 archive after the holding period', async () => {
+test('UC6 / BR-1 retention is cron-only, authenticated, and inert during tests', async () => {
   const f = await api('POST', '/api/items', { token: tokens.jun, body: {
     type: 'found', category: 'Bag', title: 'Grey backpack', location: 'Bus stop', eventDate: today(),
     question: 'What sticker is on it?', answer: 'cat' } });
-  db.prepare("UPDATE items SET created_at = datetime('now','-31 days') WHERE id = ?").run(f.data.item.id);
+
+  // A stale row is created only to prove the job does nothing until the desk
+  // confirms a retention policy. No test ever archives or deletes a record.
+  await db.run("UPDATE items SET created_at = (now() - ('31 days')::interval) WHERE id = ?", f.data.item.id);
   assert.equal((await api('POST', '/api/admin/archive', { token: tokens.minji })).status, 403);
-  const r = await api('POST', '/api/admin/archive', { token: tokens.admin });
-  assert.equal(r.data.archived, 1);
-  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.sora })).status, 404);
-  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Archived');
+
+  const manual = await api('POST', '/api/admin/archive', { token: tokens.admin });
+  assert.equal(manual.status, 200);
+  assert.equal(manual.data.archived, 0);
+  assert.equal(manual.data.enabled, false);
+
+  assert.equal((await api('GET', '/api/cron/retention')).status, 401);
+  assert.equal((await api('GET', '/api/cron/retention', { headers: { authorization: 'Bearer wrong' } })).status, 401);
+  const cron = await api('GET', '/api/cron/retention', { headers: { authorization: 'Bearer test-cron-secret' } });
+  assert.equal(cron.status, 200);
+  assert.equal(cron.data.archived, 0);
+  assert.equal(cron.data.enabled, false);
+  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Found');
 });
 
 test('photo upload accepts real images only', async () => {
@@ -159,10 +200,8 @@ test('photo upload accepts real images only', async () => {
   };
   const ok = await api('POST', '/api/items', { token: tokens.minji, form: mk(png) });
   assert.equal(ok.status, 201);
-  assert.match(ok.data.item.photoUrl, /^\/uploads\/[0-9a-f-]+\.png$/);
-  const img = await fetch(base + ok.data.item.photoUrl);
-  assert.equal(img.status, 200);
-  fs.unlinkSync(path.join(__dirname, '..', 'uploads', ok.data.item.photoUrl.split('/').pop()));
+  // Test/dev storage is in-memory; production uses a durable Vercel Blob URL.
+  assert.match(ok.data.item.photoUrl, /^data:image\/png;base64,/);
 
   const fake = await api('POST', '/api/items', { token: tokens.minji, form: mk(Buffer.from('not an image at all')) });
   assert.equal(fake.status, 400);

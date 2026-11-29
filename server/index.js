@@ -1,24 +1,64 @@
-// FindU backend: Express + SQLite. Serves the API under /api and the frontend from /public.
+// FindU backend. On Vercel the Express app handles /api only; static files are
+// served by Vercel from public/. Locally, Express serves the same files for dev.
 const express = require('express');
 const cookieParser = require('cookie-parser');
+const crypto = require('crypto');
+const fs = require('fs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 const cfg = require('./config');
 require('./db');
 const { router: authRouter, requireAuth, SESSION_COOKIE } = require('./auth');
-const { archiveExpired } = require('./services');
 const { HttpError } = require('./util');
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1); // Render terminates TLS; rate limits need the forwarded client IP.
-app.use(helmet({ referrerPolicy: { policy: 'no-referrer' }, crossOriginResourcePolicy: { policy: 'same-origin' } }));
+app.set('trust proxy', 1); // Vercel terminates TLS; rate limits need the forwarded client IP.
+
+// The frontend is one self-contained file. Hash its inline scripts so Helmet can
+// allow exactly those blocks without turning on a broad 'unsafe-inline'.
+const inlineScriptHashes = [];
+try {
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const match of shell.matchAll(/<script>([\s\S]*?)<\/script>/gi)) {
+    inlineScriptHashes.push(`'sha256-${crypto.createHash('sha256').update(match[1]).digest('base64')}'`);
+  }
+} catch (err) {
+  console.error('Could not hash inline frontend scripts:', err.message);
+}
+
+app.use(helmet({
+  referrerPolicy: { policy: 'no-referrer' },
+  crossOriginResourcePolicy: { policy: 'same-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      baseUri: ["'self'"],
+      fontSrc: ["'self'", 'https:', 'data:'],
+      formAction: ["'self'"],
+      frameAncestors: ["'self'"],
+      imgSrc: ["'self'", 'data:', 'https://blob.vercel-storage.com', 'https://*.public.blob.vercel-storage.com'],
+      objectSrc: ["'none'"],
+      scriptSrc: ["'self'", ...inlineScriptHashes],
+      scriptSrcAttr: ["'none'"],
+      styleSrc: ["'self'", 'https:', "'unsafe-inline'"],
+      upgradeInsecureRequests: cfg.publicUrl.startsWith('https://') ? [] : null
+    }
+  }
+}));
 app.use(cookieParser());
 app.use(express.json({ limit: '10kb' }));
 
 if (process.env.NODE_ENV !== 'test') {
-  const limiter = (limit) => rateLimit({ windowMs: 15 * 60 * 1000, limit, standardHeaders: true, legacyHeaders: false });
+  const limiter = (limit) => rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    // Serverless instances do not share memory; durable rate-limit storage is still needed.
+    handler: (_req, res) => res.status(429).json({ error: 'Too many requests. Try again later.' })
+  });
   app.use('/api', limiter(600));
   app.use('/api/auth/login', limiter(30));
   app.use('/api/guest', limiter(60));
@@ -37,6 +77,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/cron', require('./routes/cron'));
 app.use('/api/public', require('./routes/public'));
 app.use('/api/guest', require('./routes/guest'));
 app.use('/api/items', requireAuth, require('./routes/items'));
@@ -45,12 +86,16 @@ app.use('/api/admin', requireAuth, require('./routes/admin'));
 app.use('/api', requireAuth, require('./routes/claims'));
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 
-app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads'), {
-  index: false,
-  setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff')
-}));
+// Local/test shell. On Vercel the generated public/index.html is served directly.
+if (!cfg.onVercel) {
+  app.get('/', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+  });
+}
 
 // Private capability links must load as an app route, not 404 on refresh.
+// On Vercel this path is rewritten to /index.html by vercel.json with no-store headers.
 app.get('/guest/:token', (req, res, next) => {
   if (!/^[A-Za-z0-9_-]{43}$/.test(req.params.token)) return next();
   res.set('Cache-Control', 'no-store');
@@ -58,7 +103,13 @@ app.get('/guest/:token', (req, res, next) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
-app.use(express.static(path.join(__dirname, '..', 'public')));
+// Local development only. Vercel serves public/ directly and never reaches this.
+if (!cfg.onVercel && process.env.NODE_ENV !== 'production') {
+  app.use(express.static(path.join(__dirname, '..', 'public'), {
+    index: false,
+    setHeaders: (res) => res.setHeader('Cache-Control', 'no-store')
+  }));
+}
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
@@ -73,15 +124,15 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Something went wrong' });
 });
 
-if (require.main === module) {
-  app.listen(cfg.port, () => {
+if (require.main === module && !cfg.onVercel) {
+  const listen = () => {
     console.log(`FindU running at http://localhost:${cfg.port}`);
     if (cfg.mockSso) console.log('Demo sign-in is ON (local only). Do not enable it in production.');
     if (!cfg.email.configured && !cfg.email.devMode) console.log('Guest email delivery is not configured; reports still work, updates cannot be enabled.');
-  });
-  const archived = archiveExpired();
-  if (archived) console.log(`Archived ${archived} expired item(s)`);
-  setInterval(archiveExpired, 24 * 3600 * 1000).unref(); // FR-8: daily
+    console.log('Retention is cron-driven; no archive runs at startup.');
+  };
+  if (process.env.HOST) app.listen(cfg.port, process.env.HOST, listen);
+  else app.listen(cfg.port, listen);
 }
 
 module.exports = app;

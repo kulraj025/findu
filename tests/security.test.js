@@ -48,6 +48,17 @@ test('providers report email as unavailable when no provider is configured', asy
   assert.equal(r.data.emailDevMode, false);
 });
 
+test('CSP allows only the two hashed inline frontend scripts', async () => {
+  const r = await api('GET', '/');
+  const csp = r.headers.get('content-security-policy');
+  assert.ok(csp, 'a Content-Security-Policy must be present');
+  assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
+  const hashes = [...csp.matchAll(/'sha256-[^']+'/g)].map((m) => m[0]);
+  assert.equal(hashes.length, 2);
+  assert.match(csp, /script-src 'self' 'sha256-/);
+  assert.match(r.headers.get('cache-control') || '', /no-store/);
+});
+
 test('guest claims are refused instead of being created unreviewable', async () => {
   const jun = await login('jun@deu.ac.kr');
   const found = await api('POST', '/api/items', { token: jun, body: {
@@ -122,5 +133,5 @@ test('a mismatched proof answer cannot be approved without a recorded override',
   assert.match(saved.message, /pickup details/i);
 
   const item = await api('GET', `/api/public/items/${found.data.item.id}`);
-  assert.equal(item.data.item.status, 'Claimed');
+  assert.equal(item.status, 404, 'approved-but-unhanded cases are not public board records');
 });

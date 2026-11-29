@@ -1,13 +1,11 @@
-// Shared upload handling: declared type is not trusted; the file signature is checked too.
+// Durable image storage. Deployed instances always use Vercel Blob; memory storage
+// exists only for isolated tests/dev runs and is never used on Vercel.
 const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
 const cfg = require('./config');
 const { bad } = require('./util');
 
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const memoryObjects = new Map();
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -22,17 +20,40 @@ function imageExt(buf) {
   return null;
 }
 
-function savePhoto(buf) {
+async function savePhoto(buf) {
+  if (!Buffer.isBuffer(buf) || !buf.length) throw bad('Photo is empty');
+  if (buf.length > cfg.maxPhotoBytes) throw bad('Photo is too large (2 MB maximum)');
   const ext = imageExt(buf);
   if (!ext) throw bad('Photo must be a real JPEG or PNG image');
-  const name = crypto.randomUUID() + ext;
-  fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
-  return name;
+
+  const contentType = ext === '.png' ? 'image/png' : 'image/jpeg';
+  const key = `${cfg.storage.bucket}/items/${crypto.randomUUID()}${ext}`;
+
+  if (cfg.storage.driver === 'blob') {
+    const { put } = require('@vercel/blob');
+    const blob = await put(key, buf, {
+      access: 'public',
+      contentType,
+      token: cfg.storage.token,
+      addRandomSuffix: false
+    });
+    return { url: blob.url, pathname: blob.pathname || key };
+  }
+
+  // Test/dev only: no filesystem writes, and the URL is self-contained in memory.
+  const url = `data:${contentType};base64,${buf.toString('base64')}`;
+  memoryObjects.set(key, { buffer: buf, contentType });
+  return { url, pathname: key };
 }
 
-function removePhoto(name) {
-  if (!name) return;
-  try { fs.unlinkSync(path.join(UPLOAD_DIR, name)); } catch { /* already gone */ }
+async function removePhoto(photo) {
+  if (!photo) return;
+  const url = typeof photo === 'string' ? photo : photo.url;
+  if (!url || url.startsWith('data:')) return;
+  if (cfg.storage.driver === 'blob') {
+    const { del } = require('@vercel/blob');
+    await del(url, { token: cfg.storage.token });
+  }
 }
 
-module.exports = { upload, imageExt, savePhoto, removePhoto, UPLOAD_DIR };
+module.exports = { upload, imageExt, savePhoto, removePhoto, memoryObjects };

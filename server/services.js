@@ -1,38 +1,43 @@
-// Business logic shared by routes: visibility, matching, notifications, archive (BR-1..4, FR-4).
+// Business logic shared by routes: visibility, matching, notifications, retention.
 const db = require('./db');
 const cfg = require('./config');
 const { maskEmail, validDate, clean, like } = require('./util');
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const photoUrl = (row) => row.photo_url || (row.photo_path ? `/uploads/${row.photo_path}` : null);
 
-function notify(userId, itemId, message) {
+async function notify(userId, itemId, message) {
   if (!userId) return;
-  db.prepare('INSERT INTO notifications (user_id, item_id, message) VALUES (?, ?, ?)').run(userId, itemId, message);
+  await db.prepare('INSERT INTO notifications (user_id, item_id, message) VALUES (?, ?, ?)')
+    .run(userId, itemId, message);
 }
 
-function notifyGuest(accessId, itemId, message) {
+async function notifyGuest(accessId, itemId, message) {
   if (!accessId) return;
-  db.prepare('INSERT INTO notifications (guest_access_id, item_id, message) VALUES (?, ?, ?)').run(accessId, itemId, message);
+  await db.prepare('INSERT INTO notifications (guest_access_id, item_id, message) VALUES (?, ?, ?)')
+    .run(accessId, itemId, message);
 }
 
-function notifyStaff(itemId, message) {
-  const staff = db.prepare("SELECT id FROM users WHERE role IN ('staff','admin')").all();
-  for (const s of staff) notify(s.id, itemId, message);
+async function notifyStaff(itemId, message) {
+  const staff = await db.prepare("SELECT id FROM users WHERE role IN ('staff','admin')").all();
+  await Promise.all(staff.map((s) => notify(s.id, itemId, message)));
 }
 
 // BR-3: contact details are visible only to staff, or to the parties of an approved claim.
-function canSeeContact(user, item) {
+async function canSeeContact(user, item) {
   if (!item.reporter_id) return false; // guest reports never expose a reporter identity
   if (user.role !== 'student') return true;
-  const approved = db.prepare(
+  const approved = await db.prepare(
     "SELECT 1 FROM claims WHERE item_id = ? AND decision = 'approved' AND (claimant_id = ? OR ? = ?)"
   ).get(item.id, user.id, user.id, item.reporter_id);
   return Boolean(approved);
 }
 
 // What authenticated users see. The expected answer is only ever sent to staff.
-function shapeItem(row, user, matchReasons = []) {
-  const reporter = row.reporter_id ? db.prepare('SELECT name, email FROM users WHERE id = ?').get(row.reporter_id) : null;
+async function shapeItem(row, user, matchReasons = []) {
+  const reporter = row.reporter_id
+    ? await db.prepare('SELECT name, email FROM users WHERE id = ?').get(row.reporter_id)
+    : null;
   const out = {
     id: row.id,
     type: row.type,
@@ -40,14 +45,14 @@ function shapeItem(row, user, matchReasons = []) {
     title: row.title,
     location: row.location,
     eventDate: row.event_date,
-    photoUrl: row.photo_path ? '/uploads/' + row.photo_path : null,
+    photoUrl: photoUrl(row),
     status: row.status,
     createdAt: row.created_at,
     demo: Boolean(row.is_demo),
     mine: row.reporter_id === user.id,
-    reporter: reporter ? (canSeeContact(user, row) ? reporter.email : maskEmail(reporter.email)) : 'Guest reporter',
+    reporter: reporter ? (await canSeeContact(user, row) ? reporter.email : maskEmail(reporter.email)) : 'Guest reporter',
     question: row.type === 'found' ? row.question : null,
-    matchReasons
+    matchReasons: [...(row.match_hint ? [row.match_hint] : []), ...matchReasons]
   };
   if (user.role !== 'student') out.expectedAnswer = row.answer;
   return out;
@@ -63,20 +68,61 @@ function shapePublicItem(row) {
     location: row.location,
     locationNote: 'Area shared by the reporter',
     eventDate: row.event_date,
-    photoUrl: row.photo_path ? '/uploads/' + row.photo_path : null,
+    photoUrl: photoUrl(row),
     status: row.status,
     createdAt: row.created_at,
     demo: Boolean(row.is_demo),
-    question: row.type === 'found' ? row.question : null
+    question: row.type === 'found' ? row.question : null,
+    matchReasons: row.match_hint ? [row.match_hint] : []
   };
+}
+
+// A returned record is public only when a handover was actually recorded.
+// No claimant, staff id, answer or internal note is ever included here.
+function shapePublicReturn(row) {
+  return {
+    ...shapePublicItem(row),
+    verifiedByHandover: true,
+    handoverAt: row.handover_at
+  };
+}
+
+async function listVerifiedReturns(limit = 12) {
+  return db.prepare(
+    `SELECT i.*, MAX(h.handed_at) AS handover_at
+     FROM items i
+     JOIN claims c ON c.item_id = i.id AND c.decision = 'approved'
+     JOIN handovers h ON h.claim_id = c.id
+     WHERE i.status = 'Returned'
+     GROUP BY i.id
+     ORDER BY handover_at DESC, i.id DESC
+     LIMIT ?`
+  ).all(limit);
+}
+
+async function verifiedReturnExists(itemId) {
+  const row = await db.prepare(
+    `SELECT 1
+     FROM items i
+     JOIN claims c ON c.item_id = i.id AND c.decision = 'approved'
+     JOIN handovers h ON h.claim_id = c.id
+     WHERE i.id = ? AND i.status = 'Returned'
+     LIMIT 1`
+  ).get(itemId);
+  return Boolean(row);
+}
+
+async function publicItemVisible(row) {
+  return row.status === 'Lost' || row.status === 'Found' || await verifiedReturnExists(row.id);
 }
 
 // Shared filter builder for authenticated and public searches.
 function itemFilters(query, viewer) {
   const where = [];
   const params = [];
-  // Public visitors may see active statuses; archived records stay in the staff/record view.
-  if (viewer === 'public') where.push("status != 'Archived'");
+  // The public board is an active noticeboard only. Review, handover-pending,
+  // returned and archived records belong to separate staff/verified-return views.
+  if (viewer === 'public') where.push("status IN ('Lost', 'Found')");
   if (viewer && viewer.role === 'student') {
     where.push("(status != 'Archived' OR reporter_id = ?)");
     params.push(viewer.id);
@@ -93,7 +139,10 @@ function itemFilters(query, viewer) {
   if (type === 'lost' || type === 'found') { where.push('type = ?'); params.push(type); }
 
   const status = clean(query.status, 20);
-  if (['Lost', 'Found', 'Claim Pending', 'Claimed', 'Returned', 'Archived'].includes(status)) {
+  const allowedStatuses = viewer === 'public'
+    ? ['Lost', 'Found']
+    : ['Lost', 'Found', 'Claim Pending', 'Claimed', 'Returned', 'Archived'];
+  if (allowedStatuses.includes(status)) {
     where.push('status = ?');
     params.push(status);
   }
@@ -106,7 +155,7 @@ function itemFilters(query, viewer) {
   return { where, params };
 }
 
-function listItems(query, viewer) {
+async function listItems(query, viewer) {
   const { where, params } = itemFilters(query, viewer);
   return db.prepare(
     `SELECT * FROM items ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
@@ -125,49 +174,54 @@ function matchReasons(item, other) {
   return reasons;
 }
 
-function findMatches(item) {
+async function findMatches(item) {
   const opposite = item.type === 'found' ? 'lost' : 'found';
   const openStatus = item.type === 'found' ? 'Lost' : 'Found';
-  const rows = db.prepare(
+  const rows = await db.prepare(
     'SELECT * FROM items WHERE type = ? AND status = ? AND category = ? AND id != ?'
   ).all(opposite, openStatus, item.category, item.id);
   return rows.filter((r) => matchReasons(item, r).includes('nearby area') || r.location.toLowerCase() === item.location.toLowerCase());
 }
 
-function notifyItemOwner(item, message) {
+async function notifyItemOwner(item, message) {
   if (item.is_guest) {
-    const access = db.prepare("SELECT id FROM guest_access WHERE item_id = ? AND purpose = 'report' AND revoked = 0").get(item.id);
-    notifyGuest(access && access.id, item.id, message);
+    const access = await db.prepare("SELECT id FROM guest_access WHERE item_id = ? AND purpose = 'report' AND revoked = 0").get(item.id);
+    await notifyGuest(access && access.id, item.id, message);
   } else {
-    notify(item.reporter_id, item.id, message);
+    await notify(item.reporter_id, item.id, message);
   }
 }
 
-function runMatching(item) {
-  const matches = findMatches(item);
-  for (const m of matches) {
+async function runMatching(item) {
+  const matches = await findMatches(item);
+  await Promise.all(matches.map(async (m) => {
     const lost = item.type === 'lost' ? item : m;
     const found = item.type === 'found' ? item : m;
-    notifyItemOwner(lost,
+    await notifyItemOwner(lost,
       `Possible match for your lost item "${lost.title}": found item "${found.title}" at ${found.location}.`);
-  }
+  }));
   return matches;
 }
 
-// BR-1 / FR-8: archive found items nobody claimed within the holding period.
+// BR-1 / FR-8: idempotent archive job. Disabled until the desk confirms retention.
 // [CONFIRM with the desk whether the holding period starts on the event date.]
-function archiveExpired(days = cfg.holdingDays) {
-  const info = db.prepare(
-    `UPDATE items SET status = 'Archived', updated_at = datetime('now')
-     WHERE status = 'Found' AND created_at < datetime('now', ?)`
-  ).run(`-${Math.floor(days)} days`);
-  return info.changes;
+async function archiveExpired(days = cfg.holdingDays) {
+  if (!cfg.retentionEnabled) {
+    return { archived: 0, enabled: false, holdingDays: days };
+  }
+  const info = await db.prepare(
+    `UPDATE items SET status = 'Archived', updated_at = now()
+     WHERE status = 'Found' AND created_at < (now() - (?::int || ' days')::interval)`
+  ).run(Math.floor(days));
+  return { archived: info.changes, enabled: true, holdingDays: days };
 }
 
 const setStatus = (itemId, status) =>
-  db.prepare("UPDATE items SET status = ?, updated_at = datetime('now') WHERE id = ?").run(status, itemId);
+  db.prepare("UPDATE items SET status = ?, updated_at = now() WHERE id = ?").run(status, itemId);
 
 module.exports = {
-  notify, notifyGuest, notifyStaff, notifyItemOwner, shapeItem, shapePublicItem, itemFilters, listItems,
-  matchReasons, findMatches, runMatching, archiveExpired, setStatus
+  notify, notifyGuest, notifyStaff, shapeItem, shapePublicItem,
+  shapePublicReturn, listVerifiedReturns, verifiedReturnExists, publicItemVisible,
+  itemFilters, listItems, matchReasons, findMatches, runMatching, notifyItemOwner,
+  archiveExpired, setStatus
 };

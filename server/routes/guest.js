@@ -7,7 +7,7 @@ const { bad, clean, HttpError } = require('../util');
 const { upload, savePhoto, removePhoto } = require('../upload');
 const { validateItemInput, createItem } = require('../itemCreate');
 const { shapePublicItem } = require('../services');
-const { createAccess, findAccess, verifyAccess, shapeAccess } = require('../guest');
+const { createAccess, findAccess, verifyAccess, resendCode, shapeAccess } = require('../guest');
 
 const router = express.Router();
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -23,18 +23,19 @@ function validEmail(email) {
   return email.length <= 120 && EMAIL.test(email);
 }
 
-function accessParam(req, _res, next) {
+async function accessParam(req, _res, next) {
   const token = String(req.params.token || '');
   if (!TOKEN.test(token)) throw new HttpError(403, 'This link is not valid.');
-  req.guestAccess = findAccess(token);
+  req.guestAccess = await findAccess(token);
   next();
 }
 
-function updatesFor(accessId) {
-  return db.prepare(
+async function updatesFor(accessId) {
+  const rows = await db.prepare(
     `SELECT id, item_id, message, is_read, created_at FROM notifications
      WHERE guest_access_id = ? ORDER BY id DESC LIMIT 50`
-  ).all(accessId).map((r) => ({
+  ).all(accessId);
+  return rows.map((r) => ({
     id: r.id, itemId: r.item_id, message: r.message, read: Boolean(r.is_read), createdAt: r.created_at
   }));
 }
@@ -45,10 +46,10 @@ router.post('/reports', upload.single('photo'), async (req, res) => {
   const email = clean(req.body?.email, 120).toLowerCase();
   if (email && !validEmail(email)) throw bad('Enter a valid email address, or leave it blank');
 
-  let photoPath = null;
+  let photo = null;
   try {
-    if (req.file) photoPath = savePhoto(req.file.buffer);
-    const { item } = createItem(values, { isGuest: true, photoPath });
+    if (req.file) photo = await savePhoto(req.file.buffer);
+    const { item } = await createItem(values, { isGuest: true, photo });
     const access = await createAccess({ purpose: 'report', itemId: item.id, email });
 
     res.status(201).json({
@@ -73,7 +74,7 @@ router.post('/reports', upload.single('photo'), async (req, res) => {
             : 'Report saved. Copy your private link now — email delivery is not configured.'
     });
   } catch (err) {
-    removePhoto(photoPath);
+    await removePhoto(photo);
     throw err;
   }
 });
@@ -85,7 +86,7 @@ router.post('/claims', async (req, res) => {
   const email = clean(req.body?.email, 120).toLowerCase();
   const name = clean(req.body?.name, 80);
 
-  const item = db.prepare("SELECT * FROM items WHERE id = ? AND type = 'found'").get(itemId);
+  const item = await db.prepare("SELECT * FROM items WHERE id = ? AND type = 'found'").get(itemId);
   if (!item || item.status !== 'Found') throw new HttpError(404, 'This item is not open for claims');
   if (!answer) throw bad('Enter an answer so staff can compare it');
   if (!validEmail(email)) throw bad('Enter a valid email address so we can confirm your claim');
@@ -97,7 +98,7 @@ router.post('/claims', async (req, res) => {
     throw new HttpError(503, 'Guest claims need email confirmation. Email delivery is not configured on this server. Sign in to claim, or ask the owner to set up email.');
   }
 
-  const dup = db.prepare(
+  const dup = await db.prepare(
     "SELECT 1 FROM claims WHERE item_id = ? AND decision = 'pending' AND claimant_email = ?"
   ).get(itemId, email);
   if (dup) throw new HttpError(409, 'A claim from this email is already waiting for review');
@@ -105,11 +106,11 @@ router.post('/claims', async (req, res) => {
   const access = await createAccess({ purpose: 'claim', itemId, email, name });
   if (access.verificationMethod !== 'email_link') {
     // Delivery failed. Do not leave a claim that staff can never see.
-    db.prepare(`UPDATE guest_access SET revoked = 1, code_hash = NULL, code_expires_at = NULL WHERE id = ?`)
+    await db.prepare(`UPDATE guest_access SET revoked = 1, code_hash = NULL, code_expires_at = NULL WHERE id = ?`)
       .run(access.accessId);
     throw new HttpError(503, 'We could not send the confirmation email. This claim was not sent. Try signing in instead.');
   }
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO claims (item_id, guest_access_id, claimant_name, claimant_email, answer)
     VALUES (?, ?, ?, ?, ?)
   `).run(itemId, access.accessId, name, email, answer);
@@ -137,30 +138,39 @@ router.post('/claims', async (req, res) => {
   });
 });
 
-router.get('/access/:token', accessParam, (req, res) => {
+router.get('/access/:token', accessParam, async (req, res) => {
   const access = req.guestAccess;
+  const updates = await updatesFor(access.id);
   res.json({
-    ...shapeAccess(access),
-    updates: updatesFor(access.id),
-    unread: updatesFor(access.id).filter((n) => !n.read).length
+    ...await shapeAccess(access),
+    updates,
+    unread: updates.filter((n) => !n.read).length
   });
 });
 
-router.post('/access/:token/verify', accessParam, (req, res) => {
+router.post('/access/:token/verify', accessParam, async (req, res) => {
   const viaLink = req.body?.viaLink === true;
   const code = clean(req.body?.code, 10);
-  verifyAccess(req.guestAccess, { code, viaLink });
-  const fresh = findAccess(req.params.token);
-  res.json({ ...shapeAccess(fresh), updates: updatesFor(fresh.id), message: 'Email confirmed. Updates are on.' });
+  await verifyAccess(req.guestAccess, { code, viaLink });
+  const fresh = await findAccess(req.params.token);
+  const updates = await updatesFor(fresh.id);
+  res.json({ ...await shapeAccess(fresh), updates, message: 'Email confirmed. Updates are on.' });
 });
 
-router.post('/access/:token/updates/read', accessParam, (req, res) => {
-  db.prepare('UPDATE notifications SET is_read = 1 WHERE guest_access_id = ?').run(req.guestAccess.id);
+router.post('/access/:token/resend', accessParam, async (req, res) => {
+  const extra = await resendCode(req.guestAccess);
+  const fresh = await findAccess(req.params.token);
+  const updates = await updatesFor(fresh.id);
+  res.json({ ...await shapeAccess(fresh), updates, ...extra });
+});
+
+router.post('/access/:token/updates/read', accessParam, async (req, res) => {
+  await db.prepare('UPDATE notifications SET is_read = 1 WHERE guest_access_id = ?').run(req.guestAccess.id);
   res.json({ ok: true });
 });
 
-router.post('/access/:token/revoke', accessParam, (req, res) => {
-  db.prepare('UPDATE guest_access SET revoked = 1, code_hash = NULL, code_expires_at = NULL WHERE id = ?')
+router.post('/access/:token/revoke', accessParam, async (req, res) => {
+  await db.prepare('UPDATE guest_access SET revoked = 1, code_hash = NULL, code_expires_at = NULL WHERE id = ?')
     .run(req.guestAccess.id);
   res.json({ ok: true, message: 'This link is now inactive. You will not receive more updates through it.' });
 });

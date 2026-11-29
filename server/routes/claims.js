@@ -4,36 +4,37 @@ const db = require('../db');
 const { requireRole } = require('../auth');
 const { HttpError, bad, clean, normalize } = require('../util');
 const { notify, notifyGuest, notifyStaff, notifyItemOwner, setStatus } = require('../services');
+const { recordAudit } = require('../audit');
 
 const router = express.Router();
 
-function notifyClaimant(claim, itemId, message) {
-  if (claim.guest_access_id) notifyGuest(claim.guest_access_id, itemId, message);
-  else notify(claim.claimant_id, itemId, message);
+async function notifyClaimant(claim, itemId, message) {
+  if (claim.guest_access_id) await notifyGuest(claim.guest_access_id, itemId, message);
+  else await notify(claim.claimant_id, itemId, message);
 }
 
 // Student submits a claim with an answer to the verification question.
-router.post('/items/:id/claims', requireRole('student'), (req, res) => {
+router.post('/items/:id/claims', requireRole('student'), async (req, res) => {
   const itemId = Number(req.params.id);
   const answer = clean(req.body?.answer, 200);
   if (!answer) throw bad('Enter an answer so staff can compare it');
 
-  const claim = db.transaction(() => {
-    const item = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
+  const claim = await db.transaction(async () => {
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
     if (!item || item.type !== 'found') throw new HttpError(404, 'Found item not found');
     if (item.reporter_id === req.user.id) throw new HttpError(409, 'You cannot claim an item you posted');
     if (item.status !== 'Found') throw new HttpError(409, 'This item is not open for claims');
-    const dup = db.prepare("SELECT 1 FROM claims WHERE item_id = ? AND claimant_id = ? AND decision = 'pending'")
+    const dup = await db.prepare("SELECT 1 FROM claims WHERE item_id = ? AND claimant_id = ? AND decision = 'pending'")
       .get(itemId, req.user.id);
     if (dup) throw new HttpError(409, 'You already have a claim waiting for review');
 
-    const info = db.prepare('INSERT INTO claims (item_id, claimant_id, answer) VALUES (?, ?, ?)')
+    const info = await db.prepare('INSERT INTO claims (item_id, claimant_id, answer) VALUES (?, ?, ?)')
       .run(itemId, req.user.id, answer);
-    setStatus(itemId, 'Claim Pending');
-    notifyStaff(itemId, `New claim for "${item.title}" is waiting for review.`);
-    notify(req.user.id, itemId, `Your claim for "${item.title}" was sent. Staff will review it.`);
+    await setStatus(itemId, 'Claim Pending');
+    await notifyStaff(itemId, `New claim for "${item.title}" is waiting for review.`);
+    await notify(req.user.id, itemId, `Your claim for "${item.title}" was sent. Staff will review it.`);
     return { id: info.lastInsertRowid, itemId, decision: 'pending' };
-  })();
+  });
   res.status(201).json({ claim });
 });
 
@@ -62,13 +63,13 @@ const studentMessage = (c) => c.decision === 'approved'
     : 'Sent. Staff are reviewing it. The item is not available for pickup yet.';
 
 // Revoking a private link stops updates; it does not erase a verified claim.
-const claimVisible = (claim) => {
+async function claimVisible(claim) {
   if (!claim.guest_access_id) return true;
-  const access = db.prepare('SELECT email_verified FROM guest_access WHERE id = ?').get(claim.guest_access_id);
+  const access = await db.prepare('SELECT email_verified FROM guest_access WHERE id = ?').get(claim.guest_access_id);
   return Boolean(access && access.email_verified);
-};
+}
 
-router.get('/claims', (req, res) => {
+router.get('/claims', async (req, res) => {
   const base = `SELECT c.*, i.title, i.status AS item_status, i.answer AS expected,
       COALESCE(u.name, ga.claimant_name) AS claimant_name,
       COALESCE(u.email, ga.claimant_email) AS claimant_email,
@@ -81,7 +82,7 @@ router.get('/claims', (req, res) => {
     LEFT JOIN handovers h ON h.claim_id = c.id`;
 
   if (req.user.role === 'student') {
-    const rows = db.prepare(`${base} WHERE c.claimant_id = ? ORDER BY c.created_at DESC LIMIT 50`).all(req.user.id);
+    const rows = await db.prepare(`${base} WHERE c.claimant_id = ? ORDER BY c.created_at DESC LIMIT 50`).all(req.user.id);
     return res.json({
       claims: rows.map((c) => ({
         id: c.id,
@@ -98,23 +99,24 @@ router.get('/claims', (req, res) => {
   const visible = '(c.guest_access_id IS NULL OR ga.email_verified = 1)';
   const decision = clean(req.query.decision, 10);
   const rows = ['pending', 'approved', 'rejected'].includes(decision)
-    ? db.prepare(`${base} WHERE ${visible} AND c.decision = ? ORDER BY c.created_at ASC LIMIT 100`).all(decision)
-    : db.prepare(`${base} WHERE ${visible} ORDER BY c.created_at DESC LIMIT 100`).all();
+    ? await db.prepare(`${base} WHERE ${visible} AND c.decision = ? ORDER BY c.created_at ASC LIMIT 100`).all(decision)
+    : await db.prepare(`${base} WHERE ${visible} ORDER BY c.created_at DESC LIMIT 100`).all();
   res.json({ claims: rows.map(staffRow) });
 });
 
 // BR-2: only staff decide. A rejection needs a reason (alternate flow 5a).
-router.post('/claims/:id/decision', requireRole('staff', 'admin'), (req, res) => {
+router.post('/claims/:id/decision', requireRole('staff', 'admin'), async (req, res) => {
   const decision = clean(req.body?.decision, 10);
   const reason = clean(req.body?.reason, 200);
   if (!['approve', 'reject'].includes(decision)) throw bad('Decision must be approve or reject');
   if (decision === 'reject' && !reason) throw bad('Give a reason for rejecting the claim');
 
-  db.transaction(() => {
-    const claim = db.prepare('SELECT * FROM claims WHERE id = ?').get(Number(req.params.id));
-    if (!claim || !claimVisible(claim)) throw new HttpError(404, 'Claim not found');
+  let auditDetail = '';
+  await db.transaction(async () => {
+    const claim = await db.prepare('SELECT * FROM claims WHERE id = ?').get(Number(req.params.id));
+    if (!claim || !await claimVisible(claim)) throw new HttpError(404, 'Claim not found');
     if (claim.decision !== 'pending') throw new HttpError(409, 'This claim was already decided');
-    const item = db.prepare('SELECT * FROM items WHERE id = ?').get(claim.item_id);
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(claim.item_id);
 
     const matches = normalize(claim.answer) === normalize(item.answer);
     let override = '';
@@ -123,48 +125,54 @@ router.post('/claims/:id/decision', requireRole('staff', 'admin'), (req, res) =>
       if (!override) throw new HttpError(409, 'Proof answer does not match. Record an override reason to approve anyway.');
     }
 
-    const mark = db.prepare("UPDATE claims SET decision = ?, reason = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?");
+    const mark = db.prepare("UPDATE claims SET decision = ?, reason = ?, decided_by = ?, decided_at = now() WHERE id = ?");
     if (decision === 'approve') {
-      mark.run('approved', matches ? reason || null : `Override: ${override}`, req.user.id, claim.id);
-      setStatus(item.id, 'Claimed');
-      notifyClaimant(claim, item.id, `Claim approved for "${item.title}". Staff will confirm pickup details.`);
-      const others = db.prepare("SELECT * FROM claims WHERE item_id = ? AND decision = 'pending' AND id != ?").all(item.id, claim.id);
+      await mark.run('approved', matches ? reason || null : `Override: ${override}`, req.user.id, claim.id);
+      await setStatus(item.id, 'Claimed');
+      await notifyClaimant(claim, item.id, `Claim approved for "${item.title}". Staff will confirm pickup details.`);
+      const others = await db.prepare("SELECT * FROM claims WHERE item_id = ? AND decision = 'pending' AND id != ?").all(item.id, claim.id);
       for (const o of others) {
-        mark.run('rejected', 'Another claim was approved for this item.', req.user.id, o.id);
-        notifyClaimant(o, item.id, `Your claim for "${item.title}" was not approved because another claim was approved.`);
+        await mark.run('rejected', 'Another claim was approved for this item.', req.user.id, o.id);
+        await notifyClaimant(o, item.id, `Your claim for "${item.title}" was not approved because another claim was approved.`);
       }
+      auditDetail = matches
+        ? `Approved "${item.title}"${reason ? `: ${reason}` : ''}`
+        : `Approved "${item.title}" with override: ${override}`;
     } else {
-      mark.run('rejected', reason, req.user.id, claim.id);
+      await mark.run('rejected', reason, req.user.id, claim.id);
+      auditDetail = `Rejected "${item.title}": ${reason}`;
       // Ignore unverified guest claims when deciding whether the item is still open.
-      const stillPending = db.prepare(`
+      const stillPending = await db.prepare(`
         SELECT 1 FROM claims c
         LEFT JOIN guest_access ga ON ga.id = c.guest_access_id
         WHERE c.item_id = ? AND c.decision = 'pending'
           AND (c.guest_access_id IS NULL OR ga.email_verified = 1)
       `).get(item.id);
-      if (!stillPending) setStatus(item.id, 'Found');
+      if (!stillPending) await setStatus(item.id, 'Found');
       // Do not echo internal staff notes to the claimant.
-      notifyClaimant(claim, item.id, `Your claim for "${item.title}" was not approved. The desk can explain why.`);
+      await notifyClaimant(claim, item.id, `Your claim for "${item.title}" was not approved. The desk can explain why.`);
     }
-  })();
+  });
+  await recordAudit(req.user.id, `claim.${decision}`, 'claim', Number(req.params.id), auditDetail);
   res.json({ ok: true });
 });
 
 // BR-4: only staff record a handover, and only after approval.
-router.post('/claims/:id/handover', requireRole('staff', 'admin'), (req, res) => {
-  db.transaction(() => {
-    const claim = db.prepare('SELECT * FROM claims WHERE id = ?').get(Number(req.params.id));
-    if (!claim || !claimVisible(claim)) throw new HttpError(404, 'Claim not found');
+router.post('/claims/:id/handover', requireRole('staff', 'admin'), async (req, res) => {
+  await db.transaction(async () => {
+    const claim = await db.prepare('SELECT * FROM claims WHERE id = ?').get(Number(req.params.id));
+    if (!claim || !await claimVisible(claim)) throw new HttpError(404, 'Claim not found');
     if (claim.decision !== 'approved') throw new HttpError(409, 'Only approved claims can be handed over');
-    if (db.prepare('SELECT 1 FROM handovers WHERE claim_id = ?').get(claim.id)) {
+    if (await db.prepare('SELECT 1 FROM handovers WHERE claim_id = ?').get(claim.id)) {
       throw new HttpError(409, 'Handover already recorded');
     }
-    const item = db.prepare('SELECT * FROM items WHERE id = ?').get(claim.item_id);
-    db.prepare('INSERT INTO handovers (claim_id, staff_id) VALUES (?, ?)').run(claim.id, req.user.id);
-    setStatus(item.id, 'Returned');
-    notifyClaimant(claim, item.id, `Handover recorded for "${item.title}". Case closed.`);
-    notifyItemOwner(item, `The item you posted ("${item.title}") was returned to its owner. Thank you!`);
-  })();
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(claim.item_id);
+    await db.prepare('INSERT INTO handovers (claim_id, staff_id) VALUES (?, ?)').run(claim.id, req.user.id);
+    await setStatus(item.id, 'Returned');
+    await notifyClaimant(claim, item.id, `Handover recorded for "${item.title}". Case closed.`);
+    await notifyItemOwner(item, `The item you posted ("${item.title}") was returned to its owner. Thank you!`);
+    await recordAudit(req.user.id, 'claim.handover', 'claim', claim.id, `Handover recorded for "${item.title}"`);
+  });
   res.json({ ok: true });
 });
 

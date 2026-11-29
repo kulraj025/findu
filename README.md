@@ -1,6 +1,8 @@
 # FindU: campus lost and found
 
-A calm, guest-friendly lost-and-found service. Backend: Node.js, Express and SQLite. Frontend: plain HTML, CSS and JavaScript — no build step.
+A calm, guest-friendly lost-and-found service. Backend: Node.js and Express with managed PostgreSQL (in-process PGlite for local/dev only). Frontend: plain HTML, CSS and JavaScript — no framework, CDN, external font or external image. `public/index.html` is self-contained: the CSS and app JavaScript are inlined from the editable sources. Deployment is via Vercel Functions; static files are served from `public/` by Vercel.
+
+See [VERCEL_DEPLOYMENT.md](./VERCEL_DEPLOYMENT.md) for exact setup, environment variables, migrations, cron configuration, staging verification and the items that still block a production-readiness claim.
 
 The code implements UC1–UC7, FR-1–FR-9 and BR-1–BR-4 from the course report, plus a carefully scoped guest experience.
 
@@ -10,24 +12,27 @@ Requires Node.js 20 or newer.
 
 ```bash
 npm install
-npm start          # http://localhost:3100 by default
-npm test           # 18 end-to-end tests (API, guest access, privacy, security)
+npm start          # http://localhost:3100 by default; uses in-process PGlite
+npm test           # 71 tests (API, guest access, privacy, security, admin control, seed data, UI/design, Vercel gates)
 ```
 
 Copy `.env.example` to `.env` and fill in the values. The app loads it with `dotenv`.
-On first start the database is created in `data/` with demo accounts and three demo items.
+Local/dev uses an in-memory PGlite database and clearly marked sample records seeded by `npm run seed:local`. No SQLite file or local `uploads/` directory is used. Managed databases and Vercel Blob are configured only through environment variables.
 
 ## What changed for real users
 
-- **Guest-first home:** two clear starting actions — “I lost something” and “I found something” — with a short status guide.
+- **Guest-first home:** a light-by-default, mobile-first dashboard with a calm search hero, real database counts, a status guide, and two clear starting actions — “I lost something” and “I found something”.
+- **Standard interface controls:** custom searchable dropdowns, custom calendars, focus-trapped dialogs, inline SVG artwork, keyboard shortcuts in claim review, loading states, toasts, reduced-motion support, and a mobile drawer/tab bar. Native selects and date inputs are not used.
+- **Control Desk:** one unified admin surface with Overview, Claims, Handover, Items, Guest links, Users, Settings and Audit tabs. Roles are database-backed and changed only by an admin; the current localhost bootstrap admin is `admin@deu.ac.kr`.
 - **Public browsing:** guests can search without an account. Active real statuses are visible (“under review”, “approved · handover pending”, “returned”), while reporter identity, contact details and proof answers stay private. Archived records remain in the staff/claim record view.
 - **Demo labelling:** seeded example listings are marked as examples, not presented as real reports.
 - **Guest reports:** a guest can save a report without signing in. An optional email enables a private confirmation link; ongoing updates appear on the private page.
 - **Guest claims:** a guest can start a claim only where email confirmation is available. Staff never see it until the guest confirms control of the address.
 - **Revocable access:** each guest report/claim gets a 43-character random link stored only as a SHA-256 hash. Revoking stops that page and its updates, but does not erase a decided claim.
 - **Honest delivery:** if no email provider is configured, the app says so. It never claims an email was sent.
-- **Staff desk:** verifies proof answers, sees only confirmed guest claims, requires an override reason to approve a mismatched answer, and records handovers.
-- **Help and Privacy pages:** explain what is public, what is private, and what still awaits owner confirmation. Desk location/hours/contact are marked placeholders, not invented facts.
+- **Staff review:** verifies proof answers, sees only confirmed guest claims, requires an override reason to approve a mismatched answer, and records handovers.
+- **Auditable control:** decisions, handovers, role changes, link revocations, archive runs and settings edits are recorded with actor and timestamp.
+- **Help and Privacy pages:** explain what is public, what is private, and what still awaits owner confirmation. Desk location/hours/contact are marked placeholders until an admin enters confirmed details.
 
 ## Guest journey
 
@@ -104,7 +109,7 @@ Any other `@deu.ac.kr` address signs in as a new student in local demo mode.
 
 1. Sign in as `jun@deu.ac.kr`, report a found item with a question and its answer.
 2. Sign in as `minji@deu.ac.kr`, browse, open the item and claim it.
-3. Sign in as `staff@deu.ac.kr`, open Desk, compare answers, approve, then record the handover.
+3. Sign in as `staff@deu.ac.kr`, open **Control Desk**, use the **Claims** tab to compare answers and approve, then the **Handover** tab to record the handover.
 4. Back as Minji, open **My claims**. The status reads “Approved · handover pending”; pickup details are still awaiting owner confirmation. The finder’s contact is only visible after approval.
 
 ## Structure
@@ -120,9 +125,10 @@ server/
   upload.js       image validation and safe file names
   itemCreate.js   shared report validation and insert
   services.js     visibility, matching, notifications, archive
+  audit.js        staff/admin action log
   routes/         public.js, guest.js, items.js, claims.js, notifications.js, admin.js
 public/           index.html, style.css, app.js, logo.svg
-tests/            api.test.js, guest.test.js, security.test.js
+tests/            api.test.js, guest.test.js, security.test.js, admin-control.test.js
 ```
 
 ## API summary
@@ -135,6 +141,8 @@ All cookie-authenticated writes require `X-Requested-With: FindU`. API clients m
 | GET /api/auth/providers | anyone | Available providers |
 | GET /api/auth/google, /callback | anyone | Google OAuth 2.0 flow |
 | GET /api/auth/me, POST /api/auth/logout | signed in | Session info / revoke all sessions |
+| GET /api/public/settings | anyone | Four safe display values: desk location, hours, contact, home notice |
+| GET /api/public/stats | anyone | Real aggregate counts and recent returns; demo rows excluded, no private fields |
 | GET /api/public/items, /items/:id | anyone | Public active listings with real status, private fields removed |
 | POST /api/guest/reports | guest | Save a report, get a private link |
 | POST /api/guest/claims | guest | Start a claim (refused without email; hidden until confirmed) |
@@ -149,7 +157,12 @@ All cookie-authenticated writes require `X-Requested-With: FindU`. API clients m
 | POST /api/claims/:id/decision | staff, admin | Approve or reject |
 | POST /api/claims/:id/handover | staff, admin | Record handover |
 | GET /api/notifications, POST /read-all | signed in | Alerts |
-| POST /api/admin/archive, GET /api/admin/stats | staff/admin | Archive / metrics |
+| GET /api/admin/stats | staff, admin | Metrics behind the overview |
+| POST /api/admin/archive | admin | Archive expired listings |
+| GET /api/admin/links, POST /api/admin/links/:id/revoke | staff, admin | List/revoke private links without returning hashes |
+| GET /api/admin/audit | staff, admin | Recent audited control actions |
+| GET /api/admin/users, POST /api/admin/users/:id/role | admin | View accounts, change roles (revokes sessions) |
+| GET /api/admin/settings, PUT /api/admin/settings | staff/admin, admin | Read/update the four public display values |
 
 ## Security notes
 
@@ -163,6 +176,8 @@ All cookie-authenticated writes require `X-Requested-With: FindU`. API clients m
 - Guests cannot approve claims or see hidden answers. Approving a mismatched answer requires a recorded override reason.
 - Private `/guest/:token` pages are served with `no-store` and `noindex`; the API sends `Cache-Control: no-store`.
 - The expected proof answer is never in public API responses. Rejection notes are not echoed to claimants.
+- Admin link lists never return token or verification-code hashes. Role changes increment session version so copied tokens stop working.
+- Control Desk actions are written to an audit log with actor, timestamp and reason where applicable.
 - Uploads check JPEG/PNG magic bytes and use random file names.
 
 This is safer than the original course demo, but it is **not** a declaration of production security. HTTPS, secrets, provider configuration, backups, retention policies and operational controls must still be reviewed.
@@ -171,8 +186,9 @@ This is safer than the original course demo, but it is **not** a declaration of 
 
 Confirm with the lost-and-found desk / privacy officer:
 
-- Real desk location, opening hours and contact method (currently marked placeholders in the Help view).
-- The holding period: `HOLDING_DAYS` currently defaults to 30 days and the schema stores report creation time, not event date.
+- Real desk location, opening hours and contact method. Enter only confirmed values in **Control Desk → Settings**; until then the Help view shows placeholders.
+- The holding period: `HOLDING_DAYS` currently defaults to 30 days and the schema stores report creation time, not event date. The archive button uses this configured value, not the desk settings form.
+- Which staff/admin accounts may change roles, and how that authority is reviewed.
 - Who may see proof answers and for how long.
 - Data retention and deletion for items, claims, guest links, notifications and uploaded photos.
 - Whether `@deu.ac.kr` is the only allowed domain, or which Google accounts should be test users.
