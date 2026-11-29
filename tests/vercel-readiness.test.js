@@ -1,5 +1,6 @@
 // Static deployment gates: these checks do not deploy or touch any database.
 process.env.NODE_ENV = 'test';
+process.env.DB_PATH = ':memory:';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -108,6 +109,23 @@ test('database errors return safe actionable hints without secrets', () => {
   assert.doesNotMatch(index, /detail: err\.message/);
 });
 
+test('rate limiting uses a durable shared store, not per-instance memory', () => {
+  const index = read('server/index.js');
+  assert.doesNotMatch(index, /express-rate-limit/);
+  assert.match(index, /require\('\.\/rateLimit'\)/);
+  assert.match(index, /app\.use\('\/api', rateLimit\('api'\)\)/);
+  assert.match(index, /app\.use\('\/api\/auth\/login', rateLimit\('login'\)\)/);
+  assert.match(index, /app\.use\('\/api\/guest', rateLimit\('guest'\)\)/);
+
+  const rateLimit = read('server/rateLimit.js');
+  assert.match(rateLimit, /INSERT INTO rate_limits/);
+  assert.match(rateLimit, /ON CONFLICT/);
+  assert.match(rateLimit, /RETURNING count/);
+  assert.match(rateLimit, /RateLimit-Limit/);
+  assert.match(rateLimit, /RateLimit-Remaining/);
+  assert.match(rateLimit, /RateLimit-Reset/);
+});
+
 test('retention runs only through an authenticated cron endpoint', () => {
   const cron = read('server/routes/cron.js');
   assert.match(cron, /requireCronAuth/);
@@ -132,4 +150,22 @@ test('migration endpoint is disabled by default behind an explicit flag', () => 
   const cron = read('server/routes/cron.js');
   assert.match(cron, /migrationEnabled/);
   assert.match(cron, /404.*Migration endpoint is disabled/);
+});
+
+test('rate limiter enforces shared counters across invocations', async () => {
+  const { increment } = require('../server/rateLimit');
+  const key = 'rl:api:test-shared-key';
+  // Reset: delete any existing row.
+  const db = require('../server/db');
+  await db.run('DELETE FROM rate_limits WHERE key = ?', key);
+
+  const r1 = await increment(key);
+  assert.equal(r1.count, 1);
+  assert.ok(r1.reset > Date.now());
+
+  const r2 = await increment(key);
+  assert.equal(r2.count, 2);
+  assert.equal(r2.reset, r1.reset, 'same window shares the same reset time');
+
+  await db.run('DELETE FROM rate_limits WHERE key = ?', key);
 });

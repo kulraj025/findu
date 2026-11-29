@@ -5,10 +5,10 @@ const cookieParser = require('cookie-parser');
 const crypto = require('crypto');
 const fs = require('fs');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
 const path = require('path');
 const cfg = require('./config');
 require('./db');
+const { rateLimit } = require('./rateLimit');
 const { router: authRouter, requireAuth, SESSION_COOKIE } = require('./auth');
 const { HttpError } = require('./util');
 
@@ -54,17 +54,9 @@ app.use(cookieParser());
 app.use(express.json({ limit: '10kb' }));
 
 if (process.env.NODE_ENV !== 'test') {
-  const limiter = (limit) => rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit,
-    standardHeaders: true,
-    legacyHeaders: false,
-    // Serverless instances do not share memory; durable rate-limit storage is still needed.
-    handler: (_req, res) => res.status(429).json({ error: 'Too many requests. Try again later.' })
-  });
-  app.use('/api', limiter(600));
-  app.use('/api/auth/login', limiter(30));
-  app.use('/api/guest', limiter(60));
+  app.use('/api', rateLimit('api'));
+  app.use('/api/auth/login', rateLimit('login'));
+  app.use('/api/guest', rateLimit('guest'));
 }
 
 // SameSite=Lax is the first CSRF layer. For cookie-authenticated writes we also
