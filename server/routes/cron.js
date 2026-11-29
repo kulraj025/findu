@@ -57,8 +57,9 @@ async function runMigrations(_req, res) {
     const hint = databaseHint(err && err.code);
     if (hint) return res.status(500).json({ error: 'Database unavailable', detail: hint });
     // Safe class code only (first 2 chars of PostgreSQL SQLSTATE). Never the message.
-    const pgClass = err && err.code ? String(err.code).slice(0, 2) : null;
-    res.status(500).json({ error: 'Migration failed', detail: pgClass ? `PostgreSQL error class ${pgClass}. Check DATABASE_URL.` : 'Migration could not complete against the configured DATABASE_URL.' });
+    const pgCode = err && err.code ? String(err.code) : null;
+    // pgCode is a SQLSTATE (e.g. 42P01). Never the message or connection string.
+    res.status(500).json({ error: 'Migration failed', detail: pgCode ? `PostgreSQL error ${pgCode}. Check DATABASE_URL and existing table types.` : 'Migration could not complete against the configured DATABASE_URL.' });
   }
 }
 
