@@ -111,6 +111,19 @@ if (!cfg.onVercel && process.env.NODE_ENV !== 'production') {
   }));
 }
 
+// A small allowlist of PostgreSQL/network codes gives deployers an actionable
+// hint without leaking connection strings, stack traces, SQL or server internals.
+function databaseHint(code) {
+  if (code === '42P01') return 'Database schema is missing. Run npm run migrate against the configured DATABASE_URL.';
+  if (code === '42703') return 'Database schema is out of date. Run npm run migrate against the configured DATABASE_URL.';
+  if (code === '28P01' || code === '28000') return 'Database credentials were rejected. Check DATABASE_URL.';
+  if (code === '53300') return 'Database rejected the connection because the connection limit was reached.';
+  if (['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET'].includes(code)) {
+    return 'Database host is unreachable. Check DATABASE_URL and network access.';
+  }
+  return null;
+}
+
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
@@ -120,6 +133,8 @@ app.use((err, _req, res, _next) => {
   }
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
   if (err.status === 400) return res.status(400).json({ error: err.message });
+  const hint = databaseHint(err && err.code);
+  if (hint) return res.status(500).json({ error: 'Database unavailable', detail: hint });
   console.error(err);
   res.status(500).json({ error: 'Something went wrong' });
 });

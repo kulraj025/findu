@@ -91,6 +91,15 @@ test('public preview boots without email while claims remain refused', () => {
   assert.match(guest, /503, 'Guest claims need email confirmation/);
 });
 
+test('database errors return safe actionable hints without secrets', () => {
+  const index = read('server/index.js');
+  assert.match(index, /function databaseHint\(code\)/);
+  assert.match(index, /Database schema is missing/);
+  assert.match(index, /Database credentials were rejected/);
+  assert.match(index, /Database host is unreachable/);
+  assert.doesNotMatch(index, /detail: err\.message/);
+});
+
 test('retention runs only through an authenticated cron endpoint', () => {
   const cron = read('server/routes/cron.js');
   assert.match(cron, /requireCronAuth/);
