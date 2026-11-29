@@ -1,7 +1,7 @@
-/* FindU design system. Light is the default; dark is an explicit theme override. */
+/* FindU design system. Dark is the default; light is an explicit theme override. */
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
   /* Approved light palette (default) */
   --bg: #F7F8FA;

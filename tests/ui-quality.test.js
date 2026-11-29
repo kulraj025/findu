@@ -46,11 +46,11 @@ test('UI never claims pickup readiness or uses emoji icons', () => {
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(app + html), 'no emoji may be used as an icon');
 });
 
-test('UI respects reduced motion and keeps light as the default theme', () => {
+test('UI respects reduced motion and keeps dark as the default theme', () => {
   assert.match(app, /prefers-reduced-motion/);
   assert.match(css, /prefers-reduced-motion/);
-  assert.match(html, /data-theme=["']light["']/);
-  assert.doesNotMatch(html, /<html[^>]*data-theme=["']dark["']/);
+  assert.match(html, /data-theme=["']dark["']/);
+  assert.doesNotMatch(html, /<html[^>]*data-theme=["']light["']/);
 });
 
 test('UI keeps the exact status vocabulary', () => {

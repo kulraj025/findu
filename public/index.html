@@ -1,16 +1,16 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F7F8FA">
+  <meta name="theme-color" content="#0B1210">
   <meta name="description" content="FindU — campus lost-and-found noticeboard with private proof review. Guest browsing and reporting need no account.">
   <title>FindU: Lost on Campus, Found with FindU</title>
   <style>
-/* FindU design system. Light is the default; dark is an explicit theme override. */
+/* FindU design system. Dark is the default; light is an explicit theme override. */
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
   /* Approved light palette (default) */
   --bg: #F7F8FA;
@@ -2284,7 +2284,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       var root = document.documentElement;
       var saved = null;
       try { saved = localStorage.getItem('findu-theme'); } catch (_e) { saved = null; }
-      root.dataset.theme = saved === 'dark' ? 'dark' : 'light';
+      root.dataset.theme = saved === 'light' ? 'light' : 'dark';
       var meta = document.querySelector('meta[name="theme-color"]');
 
       function syncTheme() {
