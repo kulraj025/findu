@@ -33,12 +33,31 @@ async function run(_req, res) {
   });
 }
 
+// Small allowlist of PostgreSQL/network codes gives deployers an actionable
+// hint without leaking connection strings, stack traces, SQL or server internals.
+function databaseHint(code) {
+  if (code === '42P01') return 'Database schema is missing. Run npm run migrate against the configured DATABASE_URL.';
+  if (code === '42703') return 'Database schema is out of date. Run npm run migrate against the configured DATABASE_URL.';
+  if (code === '28P01' || code === '28000') return 'Database credentials were rejected. Check DATABASE_URL.';
+  if (code === '53300') return 'Database rejected the connection because the connection limit was reached.';
+  if (['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET'].includes(code)) {
+    return 'Database host is unreachable. Check DATABASE_URL and network access.';
+  }
+  return null;
+}
+
 // One-shot/idempotent schema upgrade. Protected by the same secret as retention,
 // POST-only, and returns only migration filenames — never SQL, rows or secrets.
 async function runMigrations(_req, res) {
   res.set('Cache-Control', 'no-store');
-  const files = await applyMigrations(db);
-  res.json({ ok: true, files, ranAt: new Date().toISOString() });
+  try {
+    const files = await applyMigrations(db);
+    res.json({ ok: true, files, ranAt: new Date().toISOString() });
+  } catch (err) {
+    const hint = databaseHint(err && err.code);
+    if (hint) return res.status(500).json({ error: 'Database unavailable', detail: hint });
+    res.status(500).json({ error: 'Migration failed', detail: 'Migration could not complete against the configured DATABASE_URL.' });
+  }
 }
 
 router.get('/retention', requireCronAuth, run);
