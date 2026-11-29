@@ -241,13 +241,19 @@ router.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.use
 router.get('/bootstrap/status', async (_req, res) => {
   const admin = await db.prepare("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").get();
   const secretConfigured = Boolean(process.env.FIRST_ADMIN_SECRET);
+  const ownerEmailsConfigured = (process.env.FIRST_ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean).length > 0;
   res.json({
-    available: !admin && secretConfigured,
+    available: !admin && secretConfigured && ownerEmailsConfigured,
     message: admin
       ? 'Bootstrap is closed. An admin already exists.'
       : !secretConfigured
         ? 'Bootstrap is not configured. Contact the service owner.'
-        : 'Bootstrap is open. Sign in with Google and enter the one-time secret.'
+        : !ownerEmailsConfigured
+          ? 'Bootstrap owner emails are not configured. Contact the service owner.'
+          : 'Bootstrap is open. Sign in with Google and enter the one-time secret.'
   });
 });
 

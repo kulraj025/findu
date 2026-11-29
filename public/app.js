@@ -3030,14 +3030,21 @@
 
       if (form.id === 'bootstrap-form') {
         const data = new FormData(form);
-        const r = await api('/api/auth/bootstrap/admin', {
-          method: 'POST',
-          body: { secret: clean(data.get('secret')) }
-        });
-        state.user = r.user;
-        toast('First admin account created.', 'success');
-        go('home');
-        return;
+        const secretInput = form.elements.secret;
+        try {
+          const r = await api('/api/auth/bootstrap/admin', {
+            method: 'POST',
+            body: { secret: clean(data.get('secret')) }
+          });
+          state.user = r.user;
+          toast('First admin account created.', 'success');
+          go('home');
+          return;
+        } finally {
+          // Clear the secret from the DOM immediately after submission,
+          // regardless of success or failure.
+          if (secretInput) secretInput.value = '';
+        }
       }
 
       if (form.id === 'verify-form') {
