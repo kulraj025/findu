@@ -50,7 +50,11 @@ async function increment(key) {
 
 // Middleware factory. `bucket` selects the limit config; `identifier` extracts
 // the rate-limit key from the request (IP by default, or user id when signed in).
-function rateLimit(bucket, identifier = (req) => req.ip || req.socket?.remoteAddress || 'unknown') {
+// When `failClosed` is true, a rate-limit database failure rejects the request
+// with 503 instead of allowing it through. Use failClosed for sensitive write
+// routes (login, guest report/claim creation, email verification/resend,
+// uploads) so an unavailable rate-limit store cannot be abused to bypass limits.
+function rateLimit(bucket, identifier = (req) => req.ip || req.socket?.remoteAddress || 'unknown', { failClosed = false } = {}) {
   const limit = LIMITS[bucket];
   if (!limit) throw new Error(`Unknown rate-limit bucket: ${bucket}`);
 
@@ -74,8 +78,14 @@ function rateLimit(bucket, identifier = (req) => req.ip || req.socket?.remoteAdd
       }
       next();
     } catch (err) {
-      // Never let a database hiccup block legitimate traffic.
-      console.error('Rate limiter error:', err.message);
+      if (failClosed) {
+        // Fail closed: if we cannot verify the rate limit, do not allow the
+        // sensitive request through. Never leak database details to the client.
+        return res.status(503).json({ error: 'Rate limit check unavailable. Try again later.' });
+      }
+      // Fail open for harmless public reads: availability outweighs rate-limit
+      // enforcement when the rate-limit store is temporarily unreachable.
+      console.error('Rate limiter error (fail-open):', err.message);
       next();
     }
   };

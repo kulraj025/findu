@@ -114,8 +114,8 @@ test('rate limiting uses a durable shared store, not per-instance memory', () =>
   assert.doesNotMatch(index, /express-rate-limit/);
   assert.match(index, /require\('\.\/rateLimit'\)/);
   assert.match(index, /app\.use\('\/api', rateLimit\('api'\)\)/);
-  assert.match(index, /app\.use\('\/api\/auth\/login', rateLimit\('login'\)\)/);
-  assert.match(index, /app\.use\('\/api\/guest', rateLimit\('guest'\)\)/);
+  assert.match(index, /app\.use\('\/api\/auth\/login', rateLimit\('login', undefined, \{ failClosed: true \}\)\)/);
+  assert.match(index, /app\.use\('\/api\/guest', rateLimit\('guest', undefined, \{ failClosed: true \}\)\)/);
 
   const rateLimit = read('server/rateLimit.js');
   assert.match(rateLimit, /INSERT INTO rate_limits/);

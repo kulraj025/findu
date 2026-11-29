@@ -54,9 +54,13 @@ app.use(cookieParser());
 app.use(express.json({ limit: '10kb' }));
 
 if (process.env.NODE_ENV !== 'test') {
+  // General API reads fail open: availability outweighs rate-limit enforcement
+  // when the rate-limit store is temporarily unreachable.
   app.use('/api', rateLimit('api'));
-  app.use('/api/auth/login', rateLimit('login'));
-  app.use('/api/guest', rateLimit('guest'));
+  // Sensitive write routes fail closed: if we cannot verify the rate limit,
+  // do not allow the request through.
+  app.use('/api/auth/login', rateLimit('login', undefined, { failClosed: true }));
+  app.use('/api/guest', rateLimit('guest', undefined, { failClosed: true }));
 }
 
 // SameSite=Lax is the first CSRF layer. For cookie-authenticated writes we also

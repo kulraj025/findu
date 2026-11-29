@@ -219,3 +219,33 @@ test('PNG textual metadata chunks are stripped', async () => {
   assert.ok(!stripped.includes(Buffer.from('tEXt')), 'tEXt chunk must be removed');
   assert.ok(stripped.subarray(0, 8).equals(sig), 'PNG signature must remain');
 });
+
+test('PNG eXIf metadata chunks are stripped', async () => {
+  const { stripPngMetadata } = require('../server/upload');
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const exifChunk = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x0a]), // length 10
+    Buffer.from('eXIf'), // type
+    Buffer.from([0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08]), // TIFF header dummy
+    Buffer.from([0x12, 0x34, 0x56, 0x78]) // CRC (dummy)
+  ]);
+  const png = Buffer.concat([sig, exifChunk]);
+  const stripped = stripPngMetadata(png);
+  assert.ok(!stripped.includes(Buffer.from('eXIf')), 'eXIf chunk must be removed');
+  assert.ok(stripped.subarray(0, 8).equals(sig), 'PNG signature must remain');
+});
+
+test('PNG without metadata chunks passes through unchanged', async () => {
+  const { stripPngMetadata } = require('../server/upload');
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdrChunk = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x09]), // length 9
+    Buffer.from('IHDR'), // type
+    Buffer.alloc(9, 0), // dummy data
+    Buffer.from([0x12, 0x34, 0x56, 0x78]) // CRC (dummy)
+  ]);
+  const iendChunk = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+  const png = Buffer.concat([sig, ihdrChunk, iendChunk]);
+  const stripped = stripPngMetadata(png);
+  assert.equal(stripped.length, png.length);
+});

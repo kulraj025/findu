@@ -75,7 +75,8 @@ function stripPngMetadata(buf) {
     const type = buf.subarray(i + 4, i + 8);
     const isMeta = type.equals(Buffer.from('tEXt')) ||
       type.equals(Buffer.from('zTXt')) ||
-      type.equals(Buffer.from('iTXt'));
+      type.equals(Buffer.from('iTXt')) ||
+      type.equals(Buffer.from('eXIf'));
     const end = i + 12 + len;
     if (!isMeta && end <= buf.length) {
       out = Buffer.concat([out, buf.subarray(i, end)]);
