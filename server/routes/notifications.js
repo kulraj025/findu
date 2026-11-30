@@ -4,8 +4,8 @@ const db = require('../db');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  const rows = db.prepare(
+router.get('/', async (req, res) => {
+  const rows = await db.prepare(
     'SELECT id, item_id, message, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 50'
   ).all(req.user.id);
   res.json({
@@ -16,8 +16,8 @@ router.get('/', (req, res) => {
   });
 });
 
-router.post('/read-all', (req, res) => {
-  db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(req.user.id);
+router.post('/read-all', async (req, res) => {
+  await db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(req.user.id);
   res.json({ ok: true });
 });
 

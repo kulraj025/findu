@@ -2,13 +2,17 @@
 process.env.NODE_ENV = 'test';
 process.env.DB_PATH = ':memory:';
 process.env.SEED_DEMO = 'false';
+process.env.CRON_SECRET = 'test-cron-secret';
+process.env.MIGRATION_ENDPOINT_ENABLED = 'true';
+process.env.FIRST_ADMIN_SECRET = 'test-bootstrap-secret-abc123';
+process.env.FIRST_ADMIN_EMAILS = 'admin@deu.ac.kr';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
 const app = require('../server/index.js');
 const db = require('../server/db');
+const jwt = require('jsonwebtoken');
+const cfg = require('../server/config');
 
 let base;
 let server;
@@ -21,19 +25,35 @@ test.before(async () => {
 });
 test.after(() => server.close());
 
-async function api(method, url, { token, body, form } = {}) {
-  const headers = {};
-  if (token) headers.authorization = 'Bearer ' + token;
+async function api(method, url, { token, body, form, headers = {} } = {}) {
+  const headersOut = { ...headers };
+  if (token) headersOut.authorization = 'Bearer ' + token;
   let payload;
   if (form) payload = form;
-  else if (body) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body); }
-  const res = await fetch(base + url, { method, headers, body: payload });
+  else if (body) { headersOut['content-type'] = 'application/json'; payload = JSON.stringify(body); }
+  const res = await fetch(base + url, { method, headers: headersOut, body: payload });
   return { status: res.status, data: await res.json().catch(() => ({})) };
 }
 async function login(email) {
   const r = await api('POST', '/api/auth/login', { body: { email } });
   assert.equal(r.status, 200);
   tokens[email.split('@')[0]] = r.data.token;
+}
+
+// Sign in as a Google user by directly inserting the user and minting a JWT
+// with am: 'google'. This bypasses the real OAuth flow for testing.
+async function loginAsGoogle(email) {
+  await db.run(
+    'INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET role = ?',
+    email, email.split('@')[0], 'student', 'google:test-' + email, 'student'
+  );
+  const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const token = jwt.sign(
+    { sub: user.id, ver: user.session_version || 0, jti: 'test-jti', am: 'google' },
+    cfg.jwtSecret,
+    { expiresIn: '8h' }
+  );
+  return token;
 }
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -45,6 +65,36 @@ test('FR-9 login: only university emails, roles come from the database', async (
   assert.equal(me.data.user.role, 'staff');
   assert.equal((await api('GET', '/api/auth/me', { token: tokens.minji })).data.user.role, 'student');
   assert.equal((await api('GET', '/api/items')).status, 401);
+});
+
+test('strict demo identities: campus.edu accounts use database roles', async () => {
+  const student = await api('POST', '/api/auth/login', { body: { email: 'min-ji@campus.edu' } });
+  assert.equal(student.status, 200);
+  assert.equal(student.data.user.name, 'Min-ji');
+  assert.equal(student.data.user.role, 'student');
+
+  const staffUser = await api('POST', '/api/auth/login', { body: { email: 'staff@campus.edu' } });
+  assert.equal(staffUser.status, 200);
+  assert.equal(staffUser.data.user.role, 'staff');
+  assert.equal((await api('POST', '/api/auth/login', { body: { email: 'student@gmail.com' } })).status, 400);
+});
+
+test('signed-in owners can mint and revoke private report links', async () => {
+  const created = await api('POST', '/api/items', { token: tokens.minji, body: {
+    type: 'lost', category: 'Other', title: 'Link control test item',
+    location: 'Library', eventDate: today() } });
+  assert.equal(created.status, 201);
+  const id = created.data.item.id;
+
+  const link = await api('POST', `/api/items/${id}/report-link`, { token: tokens.minji, body: {} });
+  assert.equal(link.status, 201);
+  assert.match(link.data.link, /\/guest\/[A-Za-z0-9_-]{43}\?verify=1$/);
+  assert.ok(!JSON.stringify(link.data).includes('token_hash'));
+  assert.equal((await api('POST', `/api/items/${id}/report-link`, { token: tokens.jun, body: {} })).status, 404);
+
+  const revoked = await api('POST', `/api/items/${id}/report-link/revoke`, { token: tokens.minji, body: {} });
+  assert.equal(revoked.status, 200);
+  assert.equal((await api('GET', `/api/guest/access/${link.data.token}`)).status, 403);
 });
 
 test('FR-1 / FR-2 validation', async () => {
@@ -136,16 +186,35 @@ test('UC4 + UC5 approve, unmask contact, hand over, stats (BR-2, BR-4, BO-1)', a
   assert.equal((await api('GET', '/api/admin/stats', { token: tokens.minji })).status, 403);
 });
 
-test('UC6 / BR-1 archive after the holding period', async () => {
+test('UC6 / BR-1 retention is cron-only, authenticated, and inert during tests', async () => {
   const f = await api('POST', '/api/items', { token: tokens.jun, body: {
     type: 'found', category: 'Bag', title: 'Grey backpack', location: 'Bus stop', eventDate: today(),
     question: 'What sticker is on it?', answer: 'cat' } });
-  db.prepare("UPDATE items SET created_at = datetime('now','-31 days') WHERE id = ?").run(f.data.item.id);
+
+  // A stale row is created only to prove the job does nothing until the desk
+  // confirms a retention policy. No test ever archives or deletes a record.
+  await db.run("UPDATE items SET created_at = (now() - ('31 days')::interval) WHERE id = ?", f.data.item.id);
   assert.equal((await api('POST', '/api/admin/archive', { token: tokens.minji })).status, 403);
-  const r = await api('POST', '/api/admin/archive', { token: tokens.admin });
-  assert.equal(r.data.archived, 1);
-  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.sora })).status, 404);
-  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Archived');
+
+  const manual = await api('POST', '/api/admin/archive', { token: tokens.admin });
+  assert.equal(manual.status, 200);
+  assert.equal(manual.data.archived, 0);
+  assert.equal(manual.data.enabled, false);
+
+  assert.equal((await api('GET', '/api/cron/retention')).status, 401);
+  assert.equal((await api('GET', '/api/cron/retention', { headers: { authorization: 'Bearer wrong' } })).status, 401);
+  const cron = await api('GET', '/api/cron/retention', { headers: { authorization: 'Bearer test-cron-secret' } });
+  assert.equal(cron.status, 200);
+  assert.equal(cron.data.archived, 0);
+  assert.equal(cron.data.enabled, false);
+
+  assert.equal((await api('GET', '/api/cron/migrate')).status, 401);
+  assert.equal((await api('POST', '/api/cron/migrate')).status, 401);
+  const migrate = await api('POST', '/api/cron/migrate', { headers: { authorization: 'Bearer test-cron-secret' } });
+  assert.equal(migrate.status, 200);
+  assert.deepEqual(migrate.data.files, ['001_initial.sql', '002_rate_limits.sql']);
+
+  assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Found');
 });
 
 test('photo upload accepts real images only', async () => {
@@ -159,11 +228,241 @@ test('photo upload accepts real images only', async () => {
   };
   const ok = await api('POST', '/api/items', { token: tokens.minji, form: mk(png) });
   assert.equal(ok.status, 201);
-  assert.match(ok.data.item.photoUrl, /^\/uploads\/[0-9a-f-]+\.png$/);
-  const img = await fetch(base + ok.data.item.photoUrl);
-  assert.equal(img.status, 200);
-  fs.unlinkSync(path.join(__dirname, '..', 'uploads', ok.data.item.photoUrl.split('/').pop()));
+  // Test/dev storage is in-memory; production uses a durable Vercel Blob URL.
+  assert.match(ok.data.item.photoUrl, /^data:image\/png;base64,/);
 
   const fake = await api('POST', '/api/items', { token: tokens.minji, form: mk(Buffer.from('not an image at all')) });
   assert.equal(fake.status, 400);
+});
+
+test('Edit own report: owner can edit open report, staff cannot edit, non-owner cannot', async () => {
+  const minji = tokens.minji;
+  const jun = tokens.jun;
+  const staff = tokens.staff;
+
+  // Minji creates a found report
+  const created = await api('POST', '/api/items', {
+    token: minji, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella', location: 'Library',
+      eventDate: today(), question: 'What color?', answer: 'black'
+    }
+  });
+  assert.equal(created.status, 201);
+  const itemId = created.data.item.id;
+
+  // Owner can edit title and location
+  const updated = await api('PUT', `/api/items/${itemId}`, {
+    token: minji, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella (leather)', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.item.title, 'Black umbrella (leather)');
+  assert.equal(updated.data.item.location, 'Library 2F');
+
+  // Staff cannot edit another user's report
+  const staffEdit = await api('PUT', `/api/items/${itemId}`, {
+    token: staff, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella (leather)', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(staffEdit.status, 404);
+
+  // Non-owner (jun) cannot edit (returns 404 to hide item existence)
+  const notOwner = await api('PUT', `/api/items/${itemId}`, {
+    token: jun, body: {
+      type: 'found', category: 'Keys', title: 'Hacked title', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(notOwner.status, 404);
+
+  // Jun claims minji's found report (different users)
+  const claimed = await api('POST', `/api/items/${itemId}/claims`, { token: jun, body: { answer: 'black' } });
+  assert.equal(claimed.status, 201);
+
+  // Cannot edit after claim pending
+  const editClaimed = await api('PUT', `/api/items/${itemId}`, {
+    token: minji, body: {
+      type: 'found', category: 'Keys', title: 'Black umbrella (leather)', location: 'Library 2F',
+      eventDate: today()
+    }
+  });
+  assert.equal(editClaimed.status, 409);
+});
+
+test('Delete own report: owner can delete if no claims, cannot delete if claims exist', async () => {
+  const minji = tokens.minji;
+  const jun = tokens.jun;
+
+  // Minji creates a found report with no claims
+  const created = await api('POST', '/api/items', {
+    token: minji, body: {
+      type: 'found', category: 'Other', title: 'Temp report', location: 'Gate 1',
+      eventDate: today(), question: 'What color?', answer: 'blue'
+    }
+  });
+  assert.equal(created.status, 201);
+  const itemId = created.data.item.id;
+
+  // Owner can delete
+  const del = await api('DELETE', `/api/items/${itemId}`, { token: minji });
+  assert.equal(del.status, 200);
+  assert.equal(del.data.ok, true);
+  assert.equal(del.data.id, itemId);
+
+  // Confirm deleted
+  const gone = await api('GET', `/api/items/${itemId}`, { token: minji });
+  assert.equal(gone.status, 404);
+
+  // Create another found report, add a claim by jun, then try to delete - should fail
+  const created2 = await api('POST', '/api/items', {
+    token: minji, body: {
+      type: 'found', category: 'Other', title: 'Temp report 2', location: 'Gate 1',
+      eventDate: today(), question: 'What color?', answer: 'blue'
+    }
+  });
+  assert.equal(created2.status, 201);
+  const itemId2 = created2.data.item.id;
+
+  await api('POST', `/api/items/${itemId2}/claims`, { token: jun, body: { answer: 'blue' } });
+  const delWithClaim = await api('DELETE', `/api/items/${itemId2}`, { token: minji });
+  assert.equal(delWithClaim.status, 409);
+
+  // Non-owner cannot delete (404 to hide item existence)
+  const notOwner = await api('DELETE', `/api/items/${itemId2}`, { token: jun });
+  assert.equal(notOwner.status, 404);
+});
+
+test('Withdraw pending claim: claimant can withdraw, item returns to Found', async () => {
+  const minji = tokens.minji;
+  const jun = tokens.jun;
+
+  // Jun creates a found report
+  const created = await api('POST', '/api/items', {
+    token: jun, body: {
+      type: 'found', category: 'Keys', title: 'Red keyring', location: 'Gate',
+      eventDate: today(), question: 'What color?', answer: 'blue'
+    }
+  });
+  assert.equal(created.status, 201);
+  const itemId = created.data.item.id;
+
+  // Minji claims
+  const claim = await api('POST', `/api/items/${itemId}/claims`, {
+    token: minji, body: { answer: 'blue' }
+  });
+  assert.equal(claim.status, 201);
+  const claimId = claim.data.claim.id;
+
+  // Item is now Claim Pending
+  const item = await api('GET', `/api/items/${itemId}`, { token: minji });
+  assert.equal(item.data.item.status, 'Claim Pending');
+
+  // Minji withdraws
+  const withdrawn = await api('DELETE', `/api/items/${itemId}/claims`, { token: minji });
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.data.ok, true);
+  assert.equal(withdrawn.data.id, claimId);
+
+  // Item returns to Found (no other pending claims)
+  const itemAfter = await api('GET', `/api/items/${itemId}`, { token: minji });
+  assert.equal(itemAfter.data.item.status, 'Found');
+
+  // Cannot withdraw again (no pending claim)
+  const withdrawnAgain = await api('DELETE', `/api/items/${itemId}/claims`, { token: minji });
+  assert.equal(withdrawnAgain.status, 404);
+
+  // Jun (owner) cannot claim their own item
+  const claimByOwner = await api('POST', `/api/items/${itemId}/claims`, {
+    token: jun, body: { answer: 'blue' }
+  });
+  assert.equal(claimByOwner.status, 409);
+
+  // Minji can claim again after withdrawing
+  const claimAgain = await api('POST', `/api/items/${itemId}/claims`, {
+    token: minji, body: { answer: 'blue' }
+  });
+  assert.equal(claimAgain.status, 201);
+});
+
+async function ensureNoAdmins() {
+  await db.run("DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("DELETE FROM users WHERE role = 'admin'");
+}
+
+test('Bootstrap status: available when zero admins and secret configured', async () => {
+  await ensureNoAdmins();
+  const r = await api('GET', '/api/auth/bootstrap/status');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.available, true);
+  assert.ok(r.data.message);
+});
+
+test('Bootstrap admin creation: creates first admin with Google sign-in + valid secret', async () => {
+  await ensureNoAdmins();
+  const token = await loginAsGoogle('admin@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.ok(r.status === 200 || r.status === 410, `Expected 200 or 410, got ${r.status}: ${JSON.stringify(r.data)}`);
+  if (r.status === 200) {
+    assert.equal(r.data.ok, true);
+    assert.equal(r.data.user.role, 'admin');
+    assert.equal(r.data.user.email, 'admin@deu.ac.kr');
+
+    // Verify admin now exists in DB
+    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get('admin@deu.ac.kr');
+    assert.equal(user.role, 'admin');
+  }
+});
+
+test('Bootstrap rejected: admin already exists', async () => {
+  await ensureNoAdmins();
+  // First create an admin
+  const adminToken = await loginAsGoogle('admin@deu.ac.kr');
+  await api('POST', '/api/auth/bootstrap/admin', {
+    token: adminToken, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  // Now try with a different Google user
+  const token = await loginAsGoogle('minji@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.ok(r.status === 410 || r.status === 403, `Expected 410 or 403, got ${r.status}`);
+  assert.match(r.data.error, /admin already exists|Google sign-in/);
+});
+
+test('Bootstrap rejected: not signed in via Google (mock auth)', async () => {
+  await ensureNoAdmins();
+  // Mock sign-in (not Google)
+  const minji = await login('minji@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token: minji, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.ok(r.status === 401 || r.status === 403, `Expected 401 or 403, got ${r.status}`);
+});
+
+test('Bootstrap rejected: wrong secret', async () => {
+  await ensureNoAdmins();
+  const token = await loginAsGoogle('admin@deu.ac.kr');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'wrong-secret' }
+  });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /Invalid bootstrap secret/);
+});
+
+test('Bootstrap rejected: email not in allowlist', async () => {
+  await ensureNoAdmins();
+  // Create a user with an email not in FIRST_ADMIN_EMAILS
+  const token = await loginAsGoogle('stranger@otherdomain.edu');
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /not authorized/);
 });

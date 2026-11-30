@@ -1,237 +1,181 @@
-// SQLite schema, indexes and seed data. Migrations are additive so existing data survives.
-const Database = require('better-sqlite3');
-const path = require('path');
-const fs = require('fs');
+// Async PostgreSQL data layer. Vercel Functions use a pooled managed database;
+// isolated tests/local demos use an in-process PGlite Postgres instance.
+// No runtime schema creation or seeding happens against a managed database.
+const { AsyncLocalStorage } = require('node:async_hooks');
+const { PGlite } = require('@electric-sql/pglite');
+const { applyMigrations } = require('./migrate');
+const { seedDemo } = require('./seed');
 
-const file = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'findu.db');
-if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+const txStore = new AsyncLocalStorage();
+// DB_PATH is retained as a local/dev switch only: it now selects an in-process
+// PGlite database, never a SQLite file. Managed deployments use DATABASE_URL.
+const forcePglite = Boolean(process.env.DB_PATH) || process.env.DB_DRIVER === 'pglite';
+const onVercel = Boolean(process.env.VERCEL);
+const isProd = process.env.NODE_ENV === 'production';
 
-const db = new Database(file);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+let client;
+let driver;
+let ownsClient = false;
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
-  id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  email           TEXT NOT NULL UNIQUE,
-  name            TEXT NOT NULL,
-  role            TEXT NOT NULL CHECK (role IN ('student','staff','admin')),
-  sso_id          TEXT,
-  session_version INTEGER NOT NULL DEFAULT 0,
-  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS items (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  type        TEXT NOT NULL CHECK (type IN ('lost','found')),
-  category    TEXT NOT NULL,
-  title       TEXT NOT NULL,
-  location    TEXT NOT NULL,
-  event_date  TEXT NOT NULL,
-  photo_path  TEXT,
-  status      TEXT NOT NULL CHECK (status IN ('Lost','Found','Claim Pending','Claimed','Returned','Archived')),
-  reporter_id INTEGER REFERENCES users(id),          -- NULL for guest reports
-  is_guest    INTEGER NOT NULL DEFAULT 0,
-  is_demo     INTEGER NOT NULL DEFAULT 0,            -- seeded example, never a real report
-  question    TEXT,
-  answer      TEXT,                                  -- staff only; never public
-  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_items_status   ON items(status);
-CREATE INDEX IF NOT EXISTS idx_items_category ON items(category);
-CREATE INDEX IF NOT EXISTS idx_items_type     ON items(type);
-
--- High-entropy capability tokens are stored as hashes, never in plain text.
-CREATE TABLE IF NOT EXISTS guest_access (
-  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-  token_hash         TEXT NOT NULL UNIQUE,
-  purpose            TEXT NOT NULL CHECK (purpose IN ('report','claim')),
-  item_id            INTEGER NOT NULL REFERENCES items(id),
-  email              TEXT,
-  claimant_name      TEXT,
-  claimant_email     TEXT,
-  email_verified     INTEGER NOT NULL DEFAULT 0,
-  verification_method TEXT NOT NULL DEFAULT 'none' CHECK (verification_method IN ('none','email_link')),
-  code_hash          TEXT,
-  code_expires_at    TEXT,
-  revoked            INTEGER NOT NULL DEFAULT 0,
-  created_at         TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_guest_token ON guest_access(token_hash);
-
-CREATE TABLE IF NOT EXISTS claims (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  item_id        INTEGER NOT NULL REFERENCES items(id),
-  claimant_id    INTEGER REFERENCES users(id),
-  guest_access_id INTEGER REFERENCES guest_access(id),
-  claimant_name  TEXT,
-  claimant_email TEXT,
-  answer         TEXT NOT NULL,
-  decision       TEXT NOT NULL DEFAULT 'pending' CHECK (decision IN ('pending','approved','rejected')),
-  reason         TEXT,
-  decided_by     INTEGER REFERENCES users(id),
-  decided_at     TEXT,
-  created_at     TEXT NOT NULL DEFAULT (datetime('now')),
-  CHECK ((claimant_id IS NOT NULL AND guest_access_id IS NULL) OR
-         (claimant_id IS NULL AND guest_access_id IS NOT NULL))
-);
-CREATE INDEX IF NOT EXISTS idx_claims_item ON claims(item_id);
-
-CREATE TABLE IF NOT EXISTS handovers (
-  id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  claim_id  INTEGER NOT NULL UNIQUE REFERENCES claims(id),
-  staff_id  INTEGER NOT NULL REFERENCES users(id),
-  handed_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS notifications (
-  id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id         INTEGER REFERENCES users(id),
-  guest_access_id INTEGER REFERENCES guest_access(id),
-  item_id         INTEGER REFERENCES items(id),
-  message         TEXT NOT NULL,
-  is_read         INTEGER NOT NULL DEFAULT 0,
-  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-  CHECK ((user_id IS NOT NULL AND guest_access_id IS NULL) OR
-         (user_id IS NULL AND guest_access_id IS NOT NULL))
-);
-CREATE INDEX IF NOT EXISTS idx_notes_user  ON notifications(user_id, is_read);
-`);
-
-// ---------- additive migrations for existing installs ----------
-const hasColumn = (table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
-
-if (!hasColumn('users', 'session_version')) {
-  db.exec('ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0');
-}
-if (!hasColumn('guest_access', 'claimant_email')) {
-  db.exec('ALTER TABLE guest_access ADD COLUMN claimant_email TEXT');
+if (forcePglite) {
+  client = new PGlite();
+  driver = 'pglite';
+  ownsClient = true;
+} else if (process.env.DATABASE_URL) {
+  const { Pool } = require('pg');
+  client = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: Number(process.env.DB_POOL_MAX) || 5,
+    ssl: process.env.DB_SSL === 'false' ? undefined : { rejectUnauthorized: false }
+  });
+  driver = 'postgres';
+  ownsClient = true;
+} else {
+  throw new Error(
+    'DATABASE_URL is required. For local/dev set DB_PATH=:memory: to use in-process PGlite.'
+  );
 }
 
-if (!hasColumn('items', 'is_guest')) {
-  db.pragma('foreign_keys = OFF');
-  db.transaction(() => {
-    db.exec(`
-      CREATE TABLE items_new (
-        id          INTEGER PRIMARY KEY AUTOINCREMENT,
-        type        TEXT NOT NULL CHECK (type IN ('lost','found')),
-        category    TEXT NOT NULL,
-        title       TEXT NOT NULL,
-        location    TEXT NOT NULL,
-        event_date  TEXT NOT NULL,
-        photo_path  TEXT,
-        status      TEXT NOT NULL CHECK (status IN ('Lost','Found','Claim Pending','Claimed','Returned','Archived')),
-        reporter_id INTEGER REFERENCES users(id),
-        is_guest    INTEGER NOT NULL DEFAULT 0,
-        question    TEXT,
-        answer      TEXT,
-        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-        updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-      );
-      INSERT INTO items_new
-        (id,type,category,title,location,event_date,photo_path,status,reporter_id,is_guest,is_demo,question,answer,created_at,updated_at)
-      SELECT id,type,category,title,location,event_date,photo_path,status,reporter_id,0,0,question,answer,created_at,updated_at
-      FROM items;
-      DROP TABLE items;
-      ALTER TABLE items_new RENAME TO items;
-      CREATE INDEX idx_items_status   ON items(status);
-      CREATE INDEX idx_items_category ON items(category);
-      CREATE INDEX idx_items_type     ON items(type);
-    `);
-  })();
-  db.pragma('foreign_keys = ON');
-}
-if (!hasColumn('items', 'is_demo')) {
-  db.exec('ALTER TABLE items ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0');
-}
-// Existing seeded examples should stay visibly marked as examples.
-db.exec(`
-  UPDATE items SET is_demo = 1
-  WHERE is_demo = 0
-    AND title IN ('Black laptop charger', 'Brown leather wallet', 'Keys with blue lanyard')
-    AND reporter_id IN (SELECT id FROM users WHERE sso_id IN ('sso-minji', 'sso-jun'))
-`);
-
-if (!hasColumn('claims', 'guest_access_id')) {
-  db.pragma('foreign_keys = OFF');
-  db.transaction(() => {
-    db.exec(`
-      CREATE TABLE claims_new (
-        id             INTEGER PRIMARY KEY AUTOINCREMENT,
-        item_id        INTEGER NOT NULL REFERENCES items(id),
-        claimant_id    INTEGER REFERENCES users(id),
-        guest_access_id INTEGER REFERENCES guest_access(id),
-        claimant_name  TEXT,
-        claimant_email TEXT,
-        answer         TEXT NOT NULL,
-        decision       TEXT NOT NULL DEFAULT 'pending' CHECK (decision IN ('pending','approved','rejected')),
-        reason         TEXT,
-        decided_by     INTEGER REFERENCES users(id),
-        decided_at     TEXT,
-        created_at     TEXT NOT NULL DEFAULT (datetime('now')),
-        CHECK ((claimant_id IS NOT NULL AND guest_access_id IS NULL) OR
-               (claimant_id IS NULL AND guest_access_id IS NOT NULL))
-      );
-      INSERT INTO claims_new
-        (id,item_id,claimant_id,answer,decision,reason,decided_by,decided_at,created_at)
-      SELECT id,item_id,claimant_id,answer,decision,reason,decided_by,decided_at,created_at FROM claims;
-      DROP TABLE claims;
-      ALTER TABLE claims_new RENAME TO claims;
-      CREATE INDEX idx_claims_item ON claims(item_id);
-    `);
-  })();
-  db.pragma('foreign_keys = ON');
+if ((isProd || onVercel) && driver !== 'postgres') {
+  throw new Error('Production and Vercel deployments must use a managed PostgreSQL DATABASE_URL');
 }
 
-if (!hasColumn('notifications', 'guest_access_id')) {
-  db.pragma('foreign_keys = OFF');
-  db.transaction(() => {
-    db.exec(`
-      CREATE TABLE notifications_new (
-        id              INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id         INTEGER REFERENCES users(id),
-        guest_access_id INTEGER REFERENCES guest_access(id),
-        item_id         INTEGER REFERENCES items(id),
-        message         TEXT NOT NULL,
-        is_read         INTEGER NOT NULL DEFAULT 0,
-        created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-        CHECK ((user_id IS NOT NULL AND guest_access_id IS NULL) OR
-               (user_id IS NULL AND guest_access_id IS NOT NULL))
-      );
-      INSERT INTO notifications_new (id,user_id,item_id,message,is_read,created_at)
-      SELECT id,user_id,item_id,message,is_read,created_at FROM notifications;
-      DROP TABLE notifications;
-      ALTER TABLE notifications_new RENAME TO notifications;
-      CREATE INDEX idx_notes_user  ON notifications(user_id, is_read);
-      CREATE INDEX idx_notes_guest ON notifications(guest_access_id, is_read);
-    `);
-  })();
-  db.pragma('foreign_keys = ON');
-}
-// Created after migration so an older notifications table is upgraded first.
-db.exec('CREATE INDEX IF NOT EXISTS idx_notes_guest ON notifications(guest_access_id, is_read)');
+// Convert the small SQLite-style surface used by the routes into PostgreSQL:
+// ? placeholders become $1..$n, and datetime('now', ?) becomes an interval.
+function toPostgres(sql) {
+  const text = String(sql);
+  let out = '';
+  let quote = null;
+  let index = 0;
 
-// Seed demo accounts (mock SSO) and a few items. Safe to run repeatedly.
-function seed() {
-  const hasUsers = db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0;
-  if (hasUsers) return;
-  const addUser = db.prepare('INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, ?, ?)');
-  addUser.run('staff@deu.ac.kr', 'Desk Staff', 'staff', 'sso-staff');
-  addUser.run('admin@deu.ac.kr', 'Admin', 'admin', 'sso-admin');
-  const minji = addUser.run('minji@deu.ac.kr', 'Min-ji', 'student', 'sso-minji').lastInsertRowid;
-  const jun = addUser.run('jun@deu.ac.kr', 'Jun', 'student', 'sso-jun').lastInsertRowid;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      out += ch;
+      // PostgreSQL standard_conforming_strings keeps backslashes literal.
+      // Only a doubled quote escapes a quote; this keeps ESCAPE '\' intact.
+      if (ch === quote) {
+        if (text[i + 1] === quote) { out += quote; i += 1; } else quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; out += ch; continue; }
+    if (ch === '?') {
+      index += 1;
+      if (/\bdatetime\('now'\s*,\s*$/i.test(out)) {
+        out = out.replace(/\bdatetime\('now'\s*,\s*$/i, '');
+        out += `(now() + ($${index})::interval)`;
+      } else {
+        out += `$${index}`;
+      }
+      continue;
+    }
+    out += ch;
+  }
 
-  if (process.env.SEED_DEMO === 'false') return;
-  const addItem = db.prepare(`INSERT INTO items
-    (type, category, title, location, event_date, status, reporter_id, is_demo, question, answer)
-    VALUES (?, ?, ?, ?, date('now','-3 days'), ?, ?, 1, ?, ?)`);
-  addItem.run('found', 'Electronics', 'Black laptop charger', 'Library 2F', 'Found', jun,
-    'Which brand logo is on the charger?', 'lenovo');
-  addItem.run('found', 'Wallet or card', 'Brown leather wallet', 'Cafeteria', 'Found', jun,
-    'What is the first card in the wallet?', 'library card');
-  addItem.run('lost', 'Keys', 'Keys with blue lanyard', 'Building 3', 'Lost', minji, null, null);
+  return out.replace(/\bdatetime\('now'\)/gi, 'now()');
 }
-seed();
+
+async function queryOn(target, sql, params = []) {
+  const pgSql = toPostgres(sql);
+  return target.query(pgSql, params);
+}
+
+function makeAdapter(waitFor) {
+  async function active() {
+    await waitFor();
+    return txStore.getStore() || client;
+  }
+
+  async function get(sql, ...params) {
+    const result = await queryOn(await active(), sql, params);
+    return result.rows[0];
+  }
+
+  async function all(sql, ...params) {
+    const result = await queryOn(await active(), sql, params);
+    return result.rows;
+  }
+
+  async function run(sql, ...params) {
+    const target = await active();
+    const pgSql = toPostgres(sql);
+    const table = (/^\s*INSERT\s+INTO\s+([a-z_]+)/i.exec(pgSql) || [])[1] || '';
+    const idTables = new Set(['users', 'items', 'guest_access', 'claims', 'handovers', 'notifications', 'audit_log']);
+    const wantsId = idTables.has(table.toLowerCase());
+    const finalSql = wantsId && !/\bRETURNING\b/i.test(pgSql) ? `${pgSql} RETURNING id` : pgSql;
+    const result = await target.query(finalSql, params);
+    return {
+      changes: result.rowCount ?? result.affectedRows ?? 0,
+      lastInsertRowid: result.rows && result.rows[0] ? result.rows[0].id : undefined,
+      rows: result.rows || []
+    };
+  }
+
+  async function exec(sql) {
+    const target = await active();
+    if (typeof target.exec === 'function') await target.exec(sql);
+    else await target.query(sql);
+  }
+
+  async function transaction(fn) {
+    const target = await active();
+    const nested = Boolean(txStore.getStore());
+    if (nested) return fn();
+    let connection = target;
+    let release = null;
+    if (typeof target.connect === 'function') {
+      connection = await target.connect();
+      release = () => connection.release();
+    }
+    try {
+      await connection.query('BEGIN');
+      const result = await txStore.run(connection, () => fn());
+      await connection.query('COMMIT');
+      return result;
+    } catch (err) {
+      try { await connection.query('ROLLBACK'); } catch { /* connection may already be gone */ }
+      throw err;
+    } finally {
+      if (release) release();
+    }
+  }
+
+  function prepare(sql) {
+    return {
+      get: (...params) => get(sql, ...params),
+      all: (...params) => all(sql, ...params),
+      run: (...params) => run(sql, ...params)
+    };
+  }
+
+  return { get, all, run, exec, transaction, prepare };
+}
+
+// Bootstrap only the in-process test/dev database. Managed databases are migrated
+// explicitly by `npm run migrate` so deployments never mutate a schema implicitly.
+const bootstrap = makeAdapter(async () => {});
+const ready = driver === 'pglite'
+  ? (async () => {
+      await applyMigrations(bootstrap);
+      // Local demo identities are normally ensured here. Data-verification runs
+      // set SKIP_SEED=true so they inspect a clean migrated schema only.
+      if (process.env.SKIP_SEED !== 'true') await seedDemo(bootstrap);
+    })()
+  : Promise.resolve();
+
+const db = makeAdapter(() => ready);
+
+async function close() {
+  await ready.catch(() => {});
+  if (ownsClient && client) {
+    if (typeof client.close === 'function') await client.close();
+    if (typeof client.end === 'function') await client.end();
+  }
+}
 
 module.exports = db;
+module.exports.driver = driver;
+module.exports.ready = ready;
+module.exports.close = close;
+module.exports.toPostgres = toPostgres;

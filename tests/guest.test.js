@@ -109,6 +109,34 @@ test('guest report uses a high-entropy revocable link and verifies email control
   assert.equal((await api('GET', '/api/guest/access/' + access.token)).status, 403);
 });
 
+test('a confirmation code can be resent without exposing verification state publicly', async () => {
+  const created = await api('POST', '/api/guest/reports', { headers: guestHeaders, body: {
+    type: 'lost', category: 'Wallet or card', title: 'Student card', location: 'Cafeteria',
+    eventDate: today(), email: 'resend@example.com'
+  } });
+  assert.equal(created.status, 201);
+  const token = created.data.access.token;
+  const firstCode = created.data.access.devCode;
+
+  const resent = await api('POST', '/api/guest/access/' + token + '/resend', { headers: guestHeaders });
+  assert.equal(resent.status, 200);
+  assert.match(resent.data.devCode, /^\d{6}$/);
+  assert.equal(resent.data.emailVerified, false);
+  assert.equal(resent.data.updatesEnabled, false);
+  assert.notEqual(resent.data.devCode, firstCode);
+
+  const stale = await api('POST', '/api/guest/access/' + token + '/verify', {
+    headers: guestHeaders, body: { code: firstCode }
+  });
+  assert.equal(stale.status, 400);
+  const fresh = await api('POST', '/api/guest/access/' + token + '/verify', {
+    headers: guestHeaders, body: { code: resent.data.devCode }
+  });
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.data.emailVerified, true);
+  assert.equal(fresh.data.devCode, undefined);
+});
+
 test('guest claim is hidden from staff until email is confirmed', async () => {
   const staff = await login('staff@deu.ac.kr');
   const jun = await login('jun@deu.ac.kr');

@@ -1,7 +1,7 @@
 // Shared validation + insert for authenticated and guest reports.
 const db = require('./db');
 const cfg = require('./config');
-const { bad, clean, validDate } = require('./util');
+const { bad, clean, validDate, assertNoPii } = require('./util');
 const { runMatching } = require('./services');
 
 function validateItemInput(b) {
@@ -21,20 +21,27 @@ function validateItemInput(b) {
   if (type === 'found' && (question.length < 5 || !answer)) {
     throw bad('Found items need a verification question and its answer');
   }
+  // Public fields must not contain phone numbers, ID numbers, or room numbers.
+  assertNoPii(title, 'Description');
+  assertNoPii(location, 'Area');
+  assertNoPii(question, 'Ownership question');
   return { type, category, title, location, eventDate, question, answer };
 }
 
-function createItem(values, { reporterId = null, isGuest = false, photoPath = null } = {}) {
-  const info = db.prepare(
-    `INSERT INTO items (type, category, title, location, event_date, photo_path, status, reporter_id, is_guest, question, answer)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(values.type, values.category, values.title, values.location, values.eventDate, photoPath,
+async function createItem(values, { reporterId = null, isGuest = false, photo = null } = {}) {
+  const info = await db.prepare(
+    `INSERT INTO items
+       (type, category, title, location, event_date, photo_url, photo_path, status,
+        reporter_id, is_guest, question, answer)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(values.type, values.category, values.title, values.location, values.eventDate,
+    photo ? photo.url : null, photo ? photo.pathname : null,
     values.type === 'lost' ? 'Lost' : 'Found', reporterId, isGuest ? 1 : 0,
     values.type === 'found' ? values.question : null,
     values.type === 'found' ? values.answer : null);
 
-  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(info.lastInsertRowid);
-  const matches = runMatching(item);
+  const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(info.lastInsertRowid);
+  const matches = await runMatching(item);
   return { item, matches };
 }
 
