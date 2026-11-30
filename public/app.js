@@ -180,6 +180,7 @@
     const glyph = kind === 'warning' ? icon('alert') : kind === 'success' ? icon('check') : icon('info');
     msg.innerHTML = `${glyph}<span>${esc(text)}</span>${action ? `<button type="button" class="toast-action" data-act="${esc(action.act)}">${esc(action.label)}</button>` : ''}`;
     msg.dataset.kind = kind || 'info';
+    msg.setAttribute('aria-live', 'polite');
     msg.classList.add('show');
     window.clearTimeout(toast.timer);
     toast.timer = window.setTimeout(() => msg.classList.remove('show'), 4000);
@@ -342,70 +343,50 @@
 
   // ---------- illustrations and shared components
 
-  function artTile(inner, label) {
-    return `<svg class="item-art" viewBox="0 0 400 300" role="img" aria-label="Illustration of ${esc(label || 'an item')}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-      <defs>
-        <radialGradient id="findu-art-glow" cx="16%" cy="14%" r="34%">
-          <stop offset="0" stop-color="var(--art-glow, #FFFFFF)" stop-opacity=".24"></stop>
-          <stop offset="1" stop-color="var(--art-tile, #F2F4F7)" stop-opacity="0"></stop>
-        </radialGradient>
-      </defs>
-      <rect x="0" y="0" width="400" height="300" rx="18" fill="var(--art-tile, #F2F4F7)" stroke="none"></rect>
-      <rect x="0" y="0" width="400" height="300" rx="18" fill="url(#findu-art-glow)" stroke="none"></rect>
-      <path d="M28 250h344M28 262h240" stroke="var(--art-line, #B8C4C0)" stroke-width="1.2"></path>
-      <circle cx="340" cy="48" r="20" stroke="var(--art-line, #B8C4C0)" stroke-width="1.2"></circle>
-      ${inner}
-    </svg>`;
+  // Stable, deterministic category -> local illustrative photo mapping.
+  // These are illustrations only, never evidence of a real reported item.
+  const CATEGORY_ART = {
+    'Wallet or card': '/images/wallet.jpg',
+    'Keys': '/images/keys.jpg',
+    'Electronics': '/images/electronics.jpg',
+    'Bag': '/images/bag.jpg',
+    'Clothing': '/images/scarf.jpg',
+    'Other': '/images/generic.jpg'
+  };
+  const TITLE_ART = [
+    [/wallet|card|purse/, '/images/wallet.jpg'],
+    [/key/, '/images/keys.jpg'],
+    [/charger|charging|cable|adapter|phone/, '/images/electronics.jpg'],
+    [/backpack|rucksack|bag/, '/images/bag.jpg'],
+    [/earbud|headphone|airpod/, '/images/earbuds.jpg'],
+    [/scarf/, '/images/scarf.jpg'],
+    [/student|id\s?card|idcard/, '/images/idcard.jpg']
+  ];
+
+  function artFor(category, title) {
+    const cat = String(category || '');
+    if (CATEGORY_ART[cat]) return CATEGORY_ART[cat];
+    const text = String(title || '').toLowerCase();
+    for (const [re, url] of TITLE_ART) {
+      if (re.test(text)) return url;
+    }
+    return '/images/generic.jpg';
   }
 
   function itemArt(category, title, type) {
-    const text = String(title || '').toLowerCase();
-    const cat = String(category || '');
-    let inner;
-    if (/wallet|card|purse/.test(text) || cat === 'Wallet or card') {
-      inner = `<rect x="118" y="92" width="164" height="116" rx="14"></rect>
-        <path d="M118 132h164M132 112h44v12h-44zM270 152h26v20h-26z"></path>
-        <path d="M146 172h58M146 184h42"></path>`;
-    } else if (/key/.test(text) || cat === 'Keys') {
-      inner = `<circle cx="148" cy="106" r="30"></circle><circle cx="148" cy="106" r="12"></circle>
-        <path d="M170 126 278 214M262 202l16 12-12 16-16-12M236 180l14 11-12 15-14-11"></path>
-        <path d="M112 90c-16-16-38-8-42 10M184 90c16-16 38-8 42 10" stroke="#2563EB"></path>`;
-    } else if (/charger|charging|cable|adapter|phone/.test(text)) {
-      inner = `<rect x="150" y="74" width="100" height="112" rx="18"></rect>
-        <path d="M170 94h60v66h-60zM188 170h24v18h-24z"></path>
-        <path d="M200 188v22c0 16 10 24 24 24h10"></path>
-        <rect x="234" y="222" width="34" height="20" rx="4"></rect>
-        <path d="M132 108h10M258 108h10"></path>`;
-    } else if (/backpack|rucksack|bag/.test(text) || cat === 'Bag') {
-      inner = `<path d="M146 118c0-30 24-52 54-52s54 22 54 52v96c0 14-10 24-24 24h-60c-14 0-24-10-24-24z"></path>
-        <path d="M168 118v-16a32 32 0 0 1 64 0v16M146 150h108M176 176h48v34h-48z"></path>
-        <path d="M158 202h-14v24h20M242 202h14v24h-20"></path>`;
-    } else if (/earbud|headphone|airpod/.test(text)) {
-      inner = `<rect x="142" y="72" width="116" height="72" rx="26"></rect>
-        <path d="M158 120c0 12 8 20 20 20h44c12 0 20-8 20-20"></path>
-        <circle cx="168" cy="170" r="18"></circle><circle cx="232" cy="170" r="18"></circle>
-        <path d="M168 188v22M232 188v22M150 210h36M214 210h36"></path>`;
-    } else if (/scarf/.test(text)) {
-      inner = `<path d="M152 86c16-18 34-18 48 0 14-18 32-18 48 0l-12 56h-72z"></path>
-        <path d="M164 142h72l-10 84h-52zM176 166h48M174 190h44M172 214h40"></path>
-        <path d="M164 226l-14 18M236 226l14 18"></path>`;
-    } else if (/student|id\s?card|idcard/.test(text)) {
-      inner = `<rect x="122" y="70" width="156" height="160" rx="12"></rect>
-        <rect x="140" y="88" width="52" height="62" rx="6"></rect>
-        <circle cx="166" cy="108" r="12"></circle><path d="M148 140c4-12 12-18 18-18s14 6 18 18"></path>
-        <path d="M206 92h52M206 108h46M206 124h38M140 172h120M140 190h92"></path>`;
-    } else {
-      inner = `<path d="M126 194 220 100l54 54-94 94-54-54z"></path>
-        <path d="M126 194l40 8 14-14M220 100l20-20a18 18 0 0 1 26 0l28 28a18 18 0 0 1 0 26l-20 20"></path>
-        <path d="M120 232h160M144 250h112"></path>`;
-    }
-    return artTile(inner, title || cat || (type === 'found' ? 'a found item' : 'a lost item'));
+    const url = artFor(category, title);
+    const label = String(category || title || 'item');
+    return `<img class="item-art" src="${url}" alt="Illustrative category image for ${esc(label)}. Not a photo of the reported item." loading="lazy" data-is-art="1">`;
+  }
+
+  function artBadge() {
+    return '<span class="chip chip-art" title="Illustrative category image, not the reported item">Illustrative</span>';
   }
 
   function statusChip(status) {
     const label = LABELS[status] || String(status || 'Unknown');
     const cls = STATUS_CLASS[status] || 'neutral';
-    return `<span class="chip chip-${cls} status-chip">${icon(STATUS_ICON[status] || 'info')}<span>${esc(label)}</span></span>`;
+    return `<span class="chip chip-${cls} status-chip" aria-live="polite">${icon(STATUS_ICON[status] || 'info')}<span>${esc(label)}</span></span>`;
   }
 
   function claimChip(decision) { return statusChip(decision); }
@@ -443,8 +424,9 @@
   }
 
   function itemCard(item, mode) {
+    const isFallback = !item.photoUrl;
     const photo = item.photoUrl
-      ? `<img class="thumb" src="${esc(item.photoUrl)}" alt="" loading="lazy">`
+      ? `<img class="thumb" src="${esc(item.photoUrl)}" alt="" loading="lazy" data-fallback="${esc(artFor(item.category, item.title))}">`
       : itemArt(item.category, item.title, item.type);
     const demo = item.demo ? '<span class="chip chip-demo">Example</span>' : '';
     const match = item.matchReasons && item.matchReasons.length
@@ -453,13 +435,17 @@
     const ago = ageText(item.createdAt || item.eventDate);
     return `<article class="item-card ${mode === 'list' ? 'card-list' : 'card-grid'}">
       <div class="card-media">${photo}
-        <div class="media-badges">${statusChip(item.status)}</div>
+        <div class="media-badges">${statusChip(item.status)}${isFallback ? artBadge() : ''}</div>
         ${match ? `<div class="media-match">${match}</div>` : ''}
       </div>
       <div class="item-body">
         <div class="item-tags">${demo}</div>
         <h3><button type="button" data-go="detail" data-id="${item.id}">${esc(item.title)}</button></h3>
-        <p class="item-meta">${esc(item.category)} · ${icon('pin')}<span>${esc(item.location || 'Area not given')}</span> · ${icon('clock')}<span>${esc(fmtDate(item.eventDate))}</span></p>
+        <div class="item-meta">
+          <span class="meta-chip">${icon('category')}<span>${esc(item.category)}</span></span>
+          <span class="meta-chip">${icon('pin')}<span>${esc(item.location || 'Area not given')}</span></span>
+          <span class="meta-chip">${icon('clock')}<span>${esc(fmtDate(item.eventDate))}</span></span>
+        </div>
         ${matchNote(item)}
         <div class="card-foot"><time>${esc(ago)} ago</time><span class="view-hint">View details →</span></div>
       </div>
@@ -748,6 +734,11 @@
     }
     if (generation !== renderGeneration) return;
     main.innerHTML = html;
+    // Keep the static bottom tabs in sync with the current view.
+    document.querySelectorAll('.bottom-tabs button[data-go]').forEach((tab) => {
+      const current = tab.dataset.go === state.view ? 'page' : 'false';
+      tab.setAttribute('aria-current', current);
+    });
     main.classList.remove('page-enter');
     void main.offsetWidth;
     main.classList.add('page-enter');
@@ -864,8 +855,8 @@
     return `<section class="hero">
       <div class="hero-copy reveal">
         <p class="eyebrow">Campus lost &amp; found</p>
-        <h1>Lost something<br>on campus?</h1>
-        <p class="hero-line">Search public listings or report an item without publishing who you are.</p>
+        <h1>Lost something?</h1>
+        <p class="hero-line">Report a lost or found item on campus. Browsing and reporting are open to everyone.</p>
         ${settings.home_notice ? `<div class="notice-bar" role="status">${esc(settings.home_notice)}</div>` : ''}
         <form id="home-search-form" class="hero-search">
           <label class="sr-only" for="home-q">Search the board</label>
@@ -875,10 +866,14 @@
         </form>
         <div class="primary-actions">
           <button type="button" class="action action-lost" data-go="report" data-type="lost">
-            ${icon('search')}<span><b>I lost something…</b><small>Describe the item and when you lost it.</small></span>${icon('arrow')}
+            <span class="action-icon">${icon('search')}</span>
+            <span class="action-text"><b>I lost something…</b><small>Describe the item and when you lost it.</small></span>
+            <span class="action-arrow">${icon('arrow')}</span>
           </button>
           <button type="button" class="action action-found" data-go="report" data-type="found">
-            ${icon('inbox')}<span><b>I found something…</b><small>Report the item and the general area.</small></span>${icon('arrow')}
+            <span class="action-icon">${icon('inbox')}</span>
+            <span class="action-text"><b>I found something…</b><small>Report the item and the general area.</small></span>
+            <span class="action-arrow">${icon('arrow')}</span>
           </button>
         </div>
         <button type="button" class="text-link" data-go="search">Browse the public board →</button>
@@ -888,7 +883,7 @@
         <div class="hero-collage">
           ${collage.map((tile) => `<div class="collage-card"><span class="collage-tile">${tile.art}</span><span class="collage-caption">${esc(tile.label)}</span></div>`).join('')}
         </div>
-        <p class="hero-caption">A visual guide to the kinds of things people report.<br>These are drawings, not real cases or confirmed handovers.</p>
+        <p class="hero-caption">Illustrative photos of the kinds of things people report.<br>These are not real cases or confirmed handovers.</p>
       </aside>
     </section>
 
@@ -1100,6 +1095,7 @@
               <h1>${esc(item.title)}</h1>
               <div class="item-tags">${demo}</div>
             </div>
+            <div class="detail-header-actions">${statusChip(item.status)}</div>
           </div>
           <div class="detail-media">${media}</div>
           <p class="detail-description">${description}</p>
@@ -1648,7 +1644,8 @@
       ? `<div class="claim-list">${claims.map((c) => `<article class="claim-row">
           <div class="item-tags">${claimChip(c.decision)}</div>
           <h3><button type="button" data-go="detail" data-id="${c.itemId}">${esc(c.itemTitle)}</button></h3>
-          <p>${esc(c.message)}</p><time>Submitted ${fmtDate(c.createdAt)}</time>
+          <p class="claim-status">${esc(c.message || 'Claim submitted')}</p>
+          <time>Submitted ${fmtDate(c.createdAt)}</time>
         </article>`).join('')}</div>`
       : emptyState('No claims yet', 'When you claim a found item, its real status will appear here.',
         '<button type="button" data-go="search">Browse found items</button>');
@@ -1960,7 +1957,7 @@
       ${claimComparison(selected)}`;
 
     const approvedCards = approvedClaims.length
-      ? approvedClaims.map((c) => `<article class="review-card">
+      ? approvedClaims.map((c) => `<article class="handover-card">
           <div class="review-head"><h3>${esc(c.itemTitle)}</h3>${claimChip('approved')}</div>
           <p><b>Claimant:</b> ${esc(c.claimant ? c.claimant.name : '')}</p>
           ${c.handedOver
@@ -2051,13 +2048,13 @@
     const reviewAttention = attentionQueue(pendingClaims, (c) => `<button type="button" class="secondary" data-act="desk-tab" data-tab="claims" data-filter="pending" data-claim-id="${c.id}">Review proof</button>`);
     const handoverAttention = attentionQueue(awaiting, (c) => `<button type="button" class="secondary" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">Record handover</button>`);
 
-    const overviewBody = `<dl class="queue-summary">
-        <div><dt>Claims to review</dt><dd>${pendingClaims.length}</dd></div>
-        <div><dt>Awaiting handover</dt><dd>${awaiting.length}</dd></div>
-        <div><dt>Active listings</dt><dd>${open}</dd></div>
-        <div><dt>Active guest links</dt><dd>${activeLinks}</dd></div>
-        ${admin ? `<div><dt>Accounts</dt><dd>${userRows.length}</dd></div>` : ''}
-      </dl>
+    const overviewBody = `<div class="queue-summary">
+        <div class="desk-stat-card"><div class="desk-stat-label">Claims to review</div><div class="desk-stat-value">${pendingClaims.length}</div></div>
+        <div class="desk-stat-card"><div class="desk-stat-label">Awaiting handover</div><div class="desk-stat-value">${awaiting.length}</div></div>
+        <div class="desk-stat-card"><div class="desk-stat-label">Active listings</div><div class="desk-stat-value">${open}</div></div>
+        <div class="desk-stat-card"><div class="desk-stat-label">Active guest links</div><div class="desk-stat-value">${activeLinks}</div></div>
+        ${admin ? `<div class="desk-stat-card"><div class="desk-stat-label">Accounts</div><div class="desk-stat-value">${userRows.length}</div></div>` : ''}
+      </div>
       <div class="attention-grid">
         <section><h3>Claims awaiting review</h3>${reviewAttention}</section>
         <section><h3>Approved, awaiting handover</h3>${handoverAttention}</section>
@@ -2549,9 +2546,16 @@
           confirmLabel: 'Record handover', cancelLabel: 'Cancel', danger: true
         });
         if (!answer.ok) return;
-        await api(`/api/claims/${el.dataset.id}/handover`, { method: 'POST', body: {} });
-        render();
-        toast('Handover recorded.', 'success');
+        const done = withBusy(el);
+        try {
+          await api(`/api/claims/${el.dataset.id}/handover`, { method: 'POST', body: {} });
+          render();
+          toast('Handover recorded.', 'success');
+        } catch (err) {
+          toast(err.message, 'warning');
+        } finally {
+          done();
+        }
         return;
       }
       if (act === 'archive') {
@@ -2561,9 +2565,16 @@
           confirmLabel: 'Archive listings', cancelLabel: 'Cancel', danger: true
         });
         if (!answer.ok) return;
-        const r = await api('/api/admin/archive', { method: 'POST', body: {} });
-        render();
-        toast(r.archived ? `Archived ${r.archived} item(s).` : 'Nothing needed archiving.', 'success');
+        const done = withBusy(el);
+        try {
+          const r = await api('/api/admin/archive', { method: 'POST', body: {} });
+          render();
+          toast(r.archived ? `Archived ${r.archived} item(s).` : 'Nothing needed archiving.', 'success');
+        } catch (err) {
+          toast(err.message, 'warning');
+        } finally {
+          done();
+        }
         return;
       }
       if (act === 'admin-revoke') {
@@ -2765,6 +2776,23 @@
   }
 
   // ---------- delegated events
+
+  // Local fallback when an uploaded or category image fails to load.
+  document.addEventListener('error', (e) => {
+    const img = e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'img' ? e.target : null;
+    if (!img || img.dataset.fallbackApplied === '1') return;
+    img.dataset.fallbackApplied = '1';
+    const fallback = img.dataset.fallback || '/images/generic.jpg';
+    if (img.getAttribute('src') !== fallback) {
+      img.src = fallback;
+      img.alt = 'Illustrative category image. Not a photo of the reported item.';
+    } else {
+      img.replaceWith(Object.assign(document.createElement('span'), {
+        className: 'image-missing',
+        textContent: 'Image unavailable'
+      }));
+    }
+  }, true);
 
   document.addEventListener('click', (e) => {
     const goEl = e.target.closest('[data-go]');
@@ -3129,44 +3157,61 @@
     }
   });
 
-  async function start() {
-    const savedFilters = storeGet('findu.filters', null);
-    if (savedFilters && typeof savedFilters === 'object') {
-      const cleanFilters = { q: '', category: '', type: '', from: '', to: '', location: '' };
-      ['q', 'category', 'type', 'from', 'to', 'location'].forEach((key) => {
-        if (typeof savedFilters[key] === 'string') cleanFilters[key] = savedFilters[key];
-      });
-      state.filters = cleanFilters;
-    }
-    state.viewMode = storeGet('findu.viewMode', 'grid') === 'list' ? 'list' : 'grid';
-    const savedDraft = storeGet('findu.reportDraft', null);
-    if (savedDraft && typeof savedDraft === 'object' && ['title', 'location', 'question', 'answer', 'category'].some((k) => clean(savedDraft[k]))) {
-      state.reportDraft = Object.assign(draftDefaults(), savedDraft);
-      state.reportType = state.reportDraft.type === 'found' ? 'found' : 'lost';
-      state.reportStep = Math.min(3, Math.max(0, Number(savedDraft.step) || 0));
-      toast('Draft restored.', 'info', { label: 'Dismiss', act: 'dismiss-draft' });
-    }
-
-    try {
-      const providers = await api('/api/auth/providers');
-      state.providers = Object.assign(state.providers, providers);
-    } catch (_err) { /* keep safe defaults */ }
-
-    try {
-      const bs = await api('/api/auth/bootstrap/status');
-      state.bootstrapAvailable = Boolean(bs.available);
-    } catch (_err) { /* keep safe defaults */ }
-
-    try {
-      const me = await api('/api/me');
-      state.user = me.user;
-    } catch (_err) {
-      state.user = null;
-    }
-
-    if (googleReturn && state.user) toast(`Signed in as ${state.user.name}.`, 'success');
-    await render();
+  function startupFailure(err) {
+    const detail = err && err.message ? String(err.message) : '';
+    main.innerHTML = `<section class="panel startup-error" role="alert">
+      ${crumbs(['FindU', 'Unable to start'])}
+      <h1>FindU could not load</h1>
+      <p>We could not reach the service. Your reports are safe; please try again.</p>
+      ${detail ? `<p class="fine-print">${esc(detail)}</p>` : ''}
+      <button type="button" data-act="retry-startup">Try again</button>
+    </section>`;
   }
+
+  async function start() {
+    try {
+      const savedFilters = storeGet('findu.filters', null);
+      if (savedFilters && typeof savedFilters === 'object') {
+        const cleanFilters = { q: '', category: '', type: '', from: '', to: '', location: '' };
+        ['q', 'category', 'type', 'from', 'to', 'location'].forEach((key) => {
+          if (typeof savedFilters[key] === 'string') cleanFilters[key] = savedFilters[key];
+        });
+        state.filters = cleanFilters;
+      }
+      state.viewMode = storeGet('findu.viewMode', 'grid') === 'list' ? 'list' : 'grid';
+      const savedDraft = storeGet('findu.reportDraft', null);
+      if (savedDraft && typeof savedDraft === 'object' && ['title', 'location', 'question', 'answer', 'category'].some((k) => clean(savedDraft[k]))) {
+        state.reportDraft = Object.assign(draftDefaults(), savedDraft);
+        state.reportType = state.reportDraft.type === 'found' ? 'found' : 'lost';
+        state.reportStep = Math.min(3, Math.max(0, Number(savedDraft.step) || 0));
+        toast('Draft restored.', 'info', { label: 'Dismiss', act: 'dismiss-draft' });
+      }
+
+      // These checks are independent: a failure in one must not block the board.
+      const [providersResult, bootstrapResult, meResult] = await Promise.all([
+        api('/api/auth/providers').catch(() => null),
+        api('/api/auth/bootstrap/status').catch(() => null),
+        api('/api/me').catch(() => null)
+      ]);
+      if (providersResult) state.providers = Object.assign(state.providers, providersResult);
+      if (bootstrapResult) state.bootstrapAvailable = Boolean(bootstrapResult.available);
+      state.user = meResult ? meResult.user : null;
+
+      if (googleReturn && state.user) toast(`Signed in as ${state.user.name}.`, 'success');
+      await render();
+    } catch (err) {
+      startupFailure(err);
+    }
+  }
+
+  // Handle startup retry without a full page reload so the shell stays visible.
+  document.addEventListener('click', (e) => {
+    const retry = e.target.closest && e.target.closest('[data-act="retry-startup"]');
+    if (!retry) return;
+    e.preventDefault();
+    main.innerHTML = '<section class="panel" role="status"><h1>Loading FindU…</h1></section>';
+    start();
+  });
 
   start();
 })();

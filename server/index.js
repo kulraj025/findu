@@ -18,15 +18,31 @@ app.set('trust proxy', 1); // Vercel terminates TLS; rate limits need the forwar
 
 // The frontend is one self-contained file. Hash its inline scripts so Helmet can
 // allow exactly those blocks without turning on a broad 'unsafe-inline'.
-const inlineScriptHashes = [];
-try {
-  const shell = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  for (const match of shell.matchAll(/<script>([\s\S]*?)<\/script>/gi)) {
+// Recomputed on every request so the hash always matches the served index.html,
+// even after a redeploy rebuilds public/index.html.
+function computeCSP() {
+  let content;
+  try {
+    content = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  } catch (err) {
+    console.error('Could not hash inline frontend scripts:', err.message);
+    content = '';
+  }
+  const inlineScriptHashes = [];
+  for (const match of content.matchAll(/<script>([\s\S]*?)<\/script>/gi)) {
     inlineScriptHashes.push(`'sha256-${crypto.createHash('sha256').update(match[1]).digest('base64')}'`);
   }
-} catch (err) {
-  console.error('Could not hash inline frontend scripts:', err.message);
+  return inlineScriptHashes;
 }
+
+app.use((req, res, next) => {
+  const inlineScriptHashes = computeCSP();
+  res.setHeader(
+    'Content-Security-Policy',
+    `default-src 'self'; base-uri 'self'; font-src 'self' https: data:; form-action 'self'; frame-ancestors 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' ${inlineScriptHashes.join(' ')}; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'${cfg.publicUrl.startsWith('https://') ? ' upgrade-insecure-requests' : ''}`
+  );
+  next();
+});
 
 app.use(helmet({
   referrerPolicy: { policy: 'no-referrer' },
@@ -34,21 +50,7 @@ app.use(helmet({
   hsts: cfg.isProd || cfg.onVercel
     ? { maxAge: 31536000, includeSubDomains: true, preload: true }
     : false,
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      baseUri: ["'self'"],
-      fontSrc: ["'self'", 'https:', 'data:'],
-      formAction: ["'self'"],
-      frameAncestors: ["'self'"],
-      imgSrc: ["'self'", 'data:', 'https://blob.vercel-storage.com', 'https://*.public.blob.vercel-storage.com'],
-      objectSrc: ["'none'"],
-      scriptSrc: ["'self'", ...inlineScriptHashes],
-      scriptSrcAttr: ["'none'"],
-      styleSrc: ["'self'", 'https:', "'unsafe-inline'"],
-      upgradeInsecureRequests: cfg.publicUrl.startsWith('https://') ? [] : null
-    }
-  }
+  contentSecurityPolicy: false,
 }));
 app.use(cookieParser());
 app.use(express.json({ limit: '10kb' }));

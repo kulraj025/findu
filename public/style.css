@@ -1,19 +1,19 @@
-/* FindU design system. Dark is the default; light is an explicit theme override. */
+/* FindU design system. Warm light is the default; dark is an explicit opt-in. */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* Approved light palette (default) */
-  --bg: #F7F8FA;
+  /* Warm ivory / stone palette (default) */
+  --bg: #F7F5F0;
   --surface: #FFFFFF;
-  --surface-subtle: #F2F4F7;
+  --surface-subtle: #EFEBE5;
   --surface-raised: #FFFFFF;
-  --border: #EAECF0;
-  --border-strong: #D0D5DD;
-  --text: #101828;
-  --secondary: #475467;
-  --muted: #475467;
-  --tertiary: #98A2B3;
+  --border: #E8DFD8;
+  --border-strong: #D6C9C0;
+  --text: #1A1818;
+  --secondary: #5C5250;
+  --muted: #8C817B;
+  --tertiary: #A99B92;
 
   --primary: #0F766E;
   --primary-hover: #115E59;
@@ -662,6 +662,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .chip-approved { --chip-bg: var(--success-tint); --chip-fg: var(--success-ink); --chip-border: transparent; }
 .chip-returned { --chip-bg: var(--danger-tint); --chip-fg: var(--danger-ink); --chip-border: transparent; }
 .chip-neutral, .chip-demo { --chip-bg: transparent; --chip-fg: var(--muted); }
+.chip-art { --chip-bg: rgba(255,255,255,.88); --chip-fg: var(--secondary); --chip-border: var(--border); font-size: 12px; }
 .status-chip { display: inline-flex; align-items: center; }
 
 .item-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; }
@@ -738,6 +739,18 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .collage-tile .item-art { display: block; width: 100%; height: 100%; }
 .collage-caption { color: var(--text); font-size: 14px; font-weight: 700; text-align: center; }
 .hero-caption { color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+/* Immediate public shell: visible on first paint before auth/provider checks finish. */
+.shell-hero {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 48px;
+}
+.shell-hero > * + * { margin-top: 24px; }
+.shell-line { max-width: 52ch; color: var(--secondary); }
+.shell-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 720px; }
+.startup-error { max-width: 720px; margin: 48px auto; }
+.startup-error > * + * { margin-top: 16px; }
 
 .stats-strip {
   display: grid;
@@ -1669,6 +1682,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   .nav-toggle { display: inline-grid; }
   .account-pop { top: 64px; left: 8px; right: 8px; width: auto; }
 
+  .shell-hero { padding: 24px 16px; }
+  .shell-actions { grid-template-columns: 1fr; }
+
   main { padding: 24px 16px 112px; }
   .foot { padding: 24px 16px 96px; }
   .panel, .desk-note, .auth-notes, .staff-panel { padding: 24px; }
@@ -1930,7 +1946,8 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 8px; color: var(--muted); font-size: 14px; }
 .view-hint { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 700; opacity: 0; transition: opacity .18s ease; }
 .item-card:hover .view-hint, .item-card:focus-within .view-hint { opacity: 1; }
-.item-art { display: block; width: 100%; height: 100%; color: #475467; }
+.item-art { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; color: var(--muted); }
+.image-missing { display: grid; place-items: center; min-height: 160px; color: var(--muted); font-size: 14px; background: var(--surface-subtle); }
 .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }
 .item-grid .card-grid { min-width: 0; }
 .card-list { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; gap: 24px; }

@@ -48,15 +48,54 @@ test('providers report email as unavailable when no provider is configured', asy
   assert.equal(r.data.emailDevMode, false);
 });
 
-test('CSP allows only the two hashed inline frontend scripts', async () => {
+test('CSP allows only hashed inline frontend scripts', async () => {
+  const crypto = require('crypto');
+  const fs = require('fs');
+  const path = require('path');
+
   const r = await api('GET', '/');
   const csp = r.headers.get('content-security-policy');
   assert.ok(csp, 'a Content-Security-Policy must be present');
   assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
-  const hashes = [...csp.matchAll(/'sha256-[^']+'/g)].map((m) => m[0]);
-  assert.equal(hashes.length, 2);
   assert.match(csp, /script-src 'self' 'sha256-/);
+  assert.match(csp, /script-src-attr 'none'/);
   assert.match(r.headers.get('cache-control') || '', /no-store/);
+
+  // Extract every inline script from the exact built HTML served to users and
+  // verify the served CSP permits each one. This catches stale hashes after any
+  // HTML/CSS/JS transformation or build step.
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  assert.ok(inlineScripts.length >= 2, 'expected at least two inline scripts');
+  const allowed = new Set([...csp.matchAll(/'sha256-[^']+'/g)].map((m) => m[0]));
+  for (const script of inlineScripts) {
+    const hash = `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`;
+    assert.ok(allowed.has(hash), `CSP is missing hash for inline script: ${hash}`);
+  }
+  assert.equal(allowed.size, inlineScripts.length, 'CSP must not allow any unknown inline script hashes');
+});
+
+test('build-generated CSP meta tag permits every inline script exactly', () => {
+  const crypto = require('crypto');
+  const fs = require('fs');
+  const path = require('path');
+
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const meta = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+  assert.ok(meta, 'a build-generated CSP meta tag must be present');
+
+  const csp = meta[1];
+  assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
+  assert.match(csp, /script-src 'self' 'sha256-/);
+  assert.match(csp, /script-src-attr 'none'/);
+
+  const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  const allowed = new Set([...csp.matchAll(/'sha256-[^']+'/g)].map((m) => m[0]));
+  assert.equal(allowed.size, inlineScripts.length, 'CSP meta tag hash count must match inline script count');
+  for (const script of inlineScripts) {
+    const hash = `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`;
+    assert.ok(allowed.has(hash), `CSP meta tag is missing hash: ${hash}`);
+  }
 });
 
 test('guest claims are refused instead of being created unreviewable', async () => {

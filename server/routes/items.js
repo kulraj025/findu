@@ -73,10 +73,12 @@ router.post('/:id/report-link/revoke', async (req, res) => {
   res.json({ ok: true, itemId: item.id });
 });
 
-// Edit own report: owner or staff can update title, location, date, question, answer, photo.
-// Only editable while the item is still open (Lost or Found).
+// Edit own report: only the reporter can edit while open (Lost or Found).
 router.put('/:id', rateLimit('api', undefined, { failClosed: true }), upload.single('photo'), async (req, res) => {
   const item = await ownedItem(req);
+  if (item.reporter_id !== req.user.id) {
+    throw new HttpError(404, 'Report not found');
+  }
   if (item.status !== 'Lost' && item.status !== 'Found') {
     throw new HttpError(409, 'This report can no longer be edited.');
   }
@@ -123,28 +125,36 @@ router.put('/:id', rateLimit('api', undefined, { failClosed: true }), upload.sin
 
   try {
     if (req.file) photo = await savePhoto(req.file.buffer);
-    const info = await db.prepare(
-      `UPDATE items
-        SET type = COALESCE(?, type), category = COALESCE(?, category), title = COALESCE(?, title),
-            location = COALESCE(?, location), event_date = COALESCE(?, event_date),
-            photo_url = COALESCE(?, photo_url), photo_path = COALESCE(?, photo_path),
-            question = COALESCE(?, question), answer = COALESCE(?, answer),
-            updated_at = now()
-      WHERE id = ?`
-    ).run(
-      updates.type, updates.category, updates.title, updates.location, updates.eventDate,
-      photo ? photo.url : null,
-      photo ? photo.pathname : null,
-      updates.question, updates.answer,
-      item.id
-    );
+    // Atomic update with re-check of status to prevent race condition where a
+    // claim is created between the status check and the update.
+    await db.transaction(async () => {
+      const current = await db.prepare('SELECT status FROM items WHERE id = ?').get(item.id);
+      if (current.status !== 'Lost' && current.status !== 'Found') {
+        throw new HttpError(409, 'This report can no longer be edited.');
+      }
+      const info = await db.prepare(
+        `UPDATE items
+          SET type = COALESCE(?, type), category = COALESCE(?, category), title = COALESCE(?, title),
+              location = COALESCE(?, location), event_date = COALESCE(?, event_date),
+              photo_url = COALESCE(?, photo_url), photo_path = COALESCE(?, photo_path),
+              question = COALESCE(?, question), answer = COALESCE(?, answer),
+              updated_at = now()
+          WHERE id = ?`
+      ).run(
+        updates.type, updates.category, updates.title, updates.location, updates.eventDate,
+        photo ? photo.url : null,
+        photo ? photo.pathname : null,
+        updates.question, updates.answer,
+        item.id
+      );
 
-    if (photo && oldPhotoPath) {
-      await removePhoto({ url: oldPhotoPath });
-    }
+      if (photo && oldPhotoPath) {
+        await removePhoto({ url: oldPhotoPath });
+      }
 
-    const updated = await db.prepare('SELECT * FROM items WHERE id = ?').get(item.id);
-    res.json({ item: await shapeItem(updated, req.user) });
+      const updated = await db.prepare('SELECT * FROM items WHERE id = ?').get(item.id);
+      res.json({ item: await shapeItem(updated, req.user) });
+    });
   } catch (err) {
     if (photo) await removePhoto(photo);
     throw err;
@@ -155,19 +165,21 @@ router.put('/:id', rateLimit('api', undefined, { failClosed: true }), upload.sin
 router.delete('/:id', async (req, res) => {
   const item = await ownedItem(req);
   if (item.reporter_id !== req.user.id) {
-    throw new HttpError(403, 'Only the reporter can delete this report.');
+    throw new HttpError(404, 'Report not found');
   }
   if (item.status !== 'Lost' && item.status !== 'Found') {
     throw new HttpError(409, 'This report can no longer be deleted.');
   }
-  const pending = await db.prepare("SELECT 1 FROM claims WHERE item_id = ?").get(item.id);
-  if (pending) {
-    throw new HttpError(409, 'This report has claims and cannot be deleted.');
-  }
-  if (item.photo_path) {
-    await removePhoto({ url: item.photo_path });
-  }
-  await db.prepare('DELETE FROM items WHERE id = ?').run(item.id);
+  await db.transaction(async () => {
+    const pending = await db.prepare("SELECT 1 FROM claims WHERE item_id = ?").get(item.id);
+    if (pending) {
+      throw new HttpError(409, 'This report has claims and cannot be deleted.');
+    }
+    if (item.photo_path) {
+      await removePhoto({ url: item.photo_path });
+    }
+    await db.prepare('DELETE FROM items WHERE id = ?').run(item.id);
+  });
   res.json({ ok: true, id: item.id });
 });
 

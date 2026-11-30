@@ -235,7 +235,7 @@ test('photo upload accepts real images only', async () => {
   assert.equal(fake.status, 400);
 });
 
-test('Edit own report: owner can edit open report, staff can edit, non-owner cannot', async () => {
+test('Edit own report: owner can edit open report, staff cannot edit, non-owner cannot', async () => {
   const minji = tokens.minji;
   const jun = tokens.jun;
   const staff = tokens.staff;
@@ -261,14 +261,14 @@ test('Edit own report: owner can edit open report, staff can edit, non-owner can
   assert.equal(updated.data.item.title, 'Black umbrella (leather)');
   assert.equal(updated.data.item.location, 'Library 2F');
 
-  // Staff can also edit
+  // Staff cannot edit another user's report
   const staffEdit = await api('PUT', `/api/items/${itemId}`, {
     token: staff, body: {
       type: 'found', category: 'Keys', title: 'Black umbrella (leather)', location: 'Library 2F',
       eventDate: today()
     }
   });
-  assert.equal(staffEdit.status, 200);
+  assert.equal(staffEdit.status, 404);
 
   // Non-owner (jun) cannot edit (returns 404 to hide item existence)
   const notOwner = await api('PUT', `/api/items/${itemId}`, {

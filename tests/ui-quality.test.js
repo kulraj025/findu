@@ -46,11 +46,12 @@ test('UI never claims pickup readiness or uses emoji icons', () => {
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(app + html), 'no emoji may be used as an icon');
 });
 
-test('UI respects reduced motion and keeps dark as the default theme', () => {
+test('UI respects reduced motion and keeps warm light as the default theme', () => {
   assert.match(app, /prefers-reduced-motion/);
   assert.match(css, /prefers-reduced-motion/);
-  assert.match(html, /data-theme=["']dark["']/);
-  assert.doesNotMatch(html, /<html[^>]*data-theme=["']light["']/);
+  assert.match(html, /<html[^>]*data-theme=["']light["']/);
+  assert.match(html, /--bg:\s*#F7F5F0/);
+  assert.match(html, /color-scheme:\s*light/);
 });
 
 test('UI keeps the exact status vocabulary', () => {
@@ -122,10 +123,16 @@ test('public homepage publishes no invented performance figures', () => {
   assert.match(view, /publishes no service statistics; returned entries appear only with a recorded handover/);
 });
 
-test('illustrations use a small corner glow and dark strokes on a light tile', () => {
-  assert.match(app, /cx="16%" cy="14%" r="34%"/);
-  assert.match(app, /stop-opacity="\.24"/);
-  assert.match(css, /\.item-art \{[^}]*color: #475467/);
+test('category fallbacks use local photos with truthful illustrative alt text', () => {
+  assert.match(app, /CATEGORY_ART\s*=\s*\{/);
+  assert.match(app, /'Wallet or card': '\/images\/wallet\.jpg'/);
+  assert.match(app, /'Keys': '\/images\/keys\.jpg'/);
+  assert.match(app, /'Electronics': '\/images\/electronics\.jpg'/);
+  assert.match(app, /'Bag': '\/images\/bag\.jpg'/);
+  assert.match(app, /Illustrative category image for/);
+  assert.match(app, /Not a photo of the reported item/);
+  assert.match(app, /data-is-art="1"/);
+  assert.match(css, /\.item-art \{[^}]*object-fit: cover/);
 });
 
 test('item detail uses a sticky 60/40 layout with the exact lock notice', () => {
