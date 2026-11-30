@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-Tw4ViH9u830U07Kfc/apW6Dlm642L73f7MJxO9RUHzY='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-7P05omsTyP7rNFyG35yqBmeDdWXFSkt/ifU00egSzBs='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
   <meta name="theme-color" content="#F7F5F0">
   <meta name="description" content="FindU — campus lost-and-found noticeboard with private proof review. Guest browsing and reporting need no account.">
   <title>FindU: Lost on Campus, Found with FindU</title>
@@ -3240,8 +3240,101 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     } catch (_err) { /* non-critical */ }
   }
 
+  // Lightweight board polling: keeps home/search fresh for open tabs without
+  // full-page rerenders. Read-only, pauses when hidden, backs off on errors.
+  const boardPoll = {
+    timer: null,
+    inFlight: false,
+    delay: 12000,
+    backoff: 12000,
+    maxBackoff: 60000
+  };
+
+  function isBoardView() {
+    return state.view === 'home' || state.view === 'search';
+  }
+
+  function stopBoardPoll() {
+    if (boardPoll.timer) {
+      window.clearTimeout(boardPoll.timer);
+      boardPoll.timer = null;
+    }
+  }
+
+  function scheduleBoardPoll(delay) {
+    stopBoardPoll();
+    if (!isBoardView()) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    boardPoll.timer = window.setTimeout(() => {
+      boardPoll.timer = null;
+      refreshBoard();
+    }, Math.max(1000, delay || boardPoll.delay));
+  }
+
+  async function refreshBoard() {
+    if (!isBoardView() || boardPoll.inFlight) {
+      if (isBoardView() && boardPoll.inFlight) scheduleBoardPoll(boardPoll.delay);
+      return;
+    }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const view = state.view;
+    boardPoll.inFlight = true;
+    try {
+      if (view === 'home') {
+        const [itemsRes, returnsRes] = await Promise.allSettled([
+          api('/api/public/items'),
+          api('/api/public/returns')
+        ]);
+        if (state.view !== 'home') return;
+        const items = itemsRes.status === 'fulfilled' ? (itemsRes.value.items || []).slice(0, 3) : [];
+        const returned = returnsRes.status === 'fulfilled' ? (returnsRes.value.items || []).slice(0, 3) : [];
+        const loadError = itemsRes.status === 'rejected' ? itemsRes.reason : null;
+        const returnError = returnsRes.status === 'rejected' ? returnsRes.reason : null;
+        const hasDemo = items.some((i) => i.demo) || returned.some((i) => i.demo);
+        const boardEl = document.getElementById('home-board');
+        const returnsEl = document.getElementById('home-returns');
+        if (boardEl) boardEl.innerHTML = homeBoardMarkup(items, loadError, hasDemo);
+        if (returnsEl) returnsEl.innerHTML = homeReturnsMarkup(returned, returnError);
+        if (loadError && returnError) throw loadError;
+      } else if (view === 'search') {
+        const f = state.filters;
+        const query = new URLSearchParams();
+        ['q', 'category', 'type', 'from', 'to'].forEach((key) => { if (f[key]) query.set(key, f[key]); });
+        let items = [];
+        let loadError = null;
+        try {
+          items = (await api(`/api/public/items?${query.toString()}`)).items;
+        } catch (err) {
+          loadError = err;
+        }
+        if (state.view !== 'search') return;
+        if (f.location) items = items.filter((i) => i.location === f.location);
+        const active = filterCount() > 0;
+        const mode = state.viewMode === 'list' ? 'list' : 'grid';
+        const resultsEl = document.getElementById('search-results');
+        const head = document.querySelector('#search-results')?.closest('.section-block')?.querySelector('.section-head h2');
+        if (head) head.textContent = loadError ? 'Unavailable' : `${items.length} listing${items.length === 1 ? '' : 's'}`;
+        if (resultsEl) resultsEl.innerHTML = searchResultsMarkup(items, loadError, active, mode);
+        if (loadError) throw loadError;
+      }
+      boardPoll.backoff = boardPoll.delay;
+    } catch (_err) {
+      boardPoll.backoff = Math.min(boardPoll.maxBackoff, Math.round(boardPoll.backoff * 1.7));
+    } finally {
+      boardPoll.inFlight = false;
+      if (isBoardView()) scheduleBoardPoll(boardPoll.backoff);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!isBoardView()) return;
+    if (document.hidden) stopBoardPoll();
+    else scheduleBoardPoll(1500);
+  });
+
   async function render() {
     const generation = ++renderGeneration;
+    stopBoardPoll();
     closeAccountMenu();
     drawNav();
     let html;
@@ -3269,6 +3362,10 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     animateCounts();
     startExpiryTimers();
     try { main.focus({ preventScroll: true }); } catch (_err) { main.focus(); }
+    if (isBoardView()) {
+      boardPoll.backoff = boardPoll.delay;
+      scheduleBoardPoll(boardPoll.delay);
+    }
     refreshUnread();
   }
 
@@ -3340,6 +3437,23 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     </li>`;
   }
 
+  function homeBoardMarkup(items, loadError, hasDemo) {
+    if (loadError) return messageBox('The board is unavailable right now', 'Try again in a moment. You can still start a report.', 'warning');
+    if (items.length) {
+      return `<div class="recent-grid">${items.map((i) => itemCard(i, 'grid')).join('')}</div>${hasDemo ? '<p class="fine-print">Example listings are marked and are not real reports.</p>' : ''}`;
+    }
+    return emptyState('No active listings yet', 'When someone reports an item, it will appear here.');
+  }
+
+  function homeReturnsMarkup(returned, returnError) {
+    if (returnError) return messageBox('Verified returns are unavailable right now', 'Try again in a moment.', 'warning');
+    if (returned.length) {
+      return `<div class="recent-grid">${returned.map((i) => itemCard(i, 'grid')).join('')}</div>
+           <p class="fine-print">Each entry has a recorded handover. No claimant or staff details are published.</p>`;
+    }
+    return emptyState('No verified handovers yet', 'A returned record is shown here only after staff record the handover.');
+  }
+
   async function viewHome() {
     let items = [];
     let returned = [];
@@ -3356,17 +3470,8 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     if (settingsRes.status === 'fulfilled') settings = settingsRes.value.settings || {};
 
     const hasDemo = items.some((i) => i.demo) || returned.some((i) => i.demo);
-    const board = loadError
-      ? messageBox('The board is unavailable right now', 'Try again in a moment. You can still start a report.', 'warning')
-      : items.length
-        ? `<div class="recent-grid">${items.map((i) => itemCard(i, 'grid')).join('')}</div>${hasDemo ? '<p class="fine-print">Example listings are marked and are not real reports.</p>' : ''}`
-        : emptyState('No active listings yet', 'When someone reports an item, it will appear here.');
-    const returnedBoard = returnError
-      ? messageBox('Verified returns are unavailable right now', 'Try again in a moment.', 'warning')
-      : returned.length
-        ? `<div class="recent-grid">${returned.map((i) => itemCard(i, 'grid')).join('')}</div>
-           <p class="fine-print">Each entry has a recorded handover. No claimant or staff details are published.</p>`
-        : emptyState('No verified handovers yet', 'A returned record is shown here only after staff record the handover.');
+    const board = homeBoardMarkup(items, loadError, hasDemo);
+    const returnedBoard = homeReturnsMarkup(returned, returnError);
 
     const collage = [
       { art: itemArt('Keys', 'keys', 'found'), label: 'Keys' },
@@ -3440,12 +3545,12 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
     <section class="section-block reveal">
       ${sectionHead('Public board', 'Recently listed', '<button type="button" class="text-link" data-go="search">See all →</button>')}
-      ${board}
+      <div id="home-board" aria-live="polite">${board}</div>
     </section>
 
     <section class="section-block reveal">
       ${sectionHead('Verified returns', 'Handover-recorded returns', '')}
-      ${returnedBoard}
+      <div id="home-returns" aria-live="polite">${returnedBoard}</div>
     </section>
 
     <section class="section-block reveal status-guide-wrap">
@@ -3475,6 +3580,18 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
   function filterCount() {
     return Object.keys(state.filters).filter((key) => Boolean(state.filters[key])).length;
+  }
+
+  function searchResultsMarkup(items, loadError, active, mode) {
+    if (loadError) {
+      return messageBox('We could not load listings', loadError.message, 'warning') + '<div class="button-row"><button type="button" data-act="retry">Try again</button></div>';
+    }
+    if (items.length) {
+      return `<div class="${mode === 'grid' ? 'item-grid' : 'item-list'}">${items.map((i) => itemCard(i, mode)).join('')}</div>`;
+    }
+    return emptyState(active ? 'No listings match these filters' : 'No listings yet',
+      active ? 'Try a wider date range or clear a filter.' : 'Check back later, or report an item yourself.',
+      active ? '<button type="button" class="secondary" data-act="clear-filters">Clear filters</button>' : '<button type="button" data-go="report" data-type="lost">Report a lost item</button>');
   }
 
   async function viewSearch() {
@@ -3535,14 +3652,8 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
     <section class="section-block">
       <div class="section-head"><div><p class="eyebrow">Results</p><h2>${loadError ? 'Unavailable' : items.length + ' listing' + (items.length === 1 ? '' : 's')}</h2></div></div>
-      <div aria-live="polite">
-      ${loadError
-        ? messageBox('We could not load listings', loadError.message, 'warning') + '<div class="button-row"><button type="button" data-act="retry">Try again</button></div>'
-        : items.length
-          ? `<div class="${mode === 'grid' ? 'item-grid' : 'item-list'}">${items.map((i) => itemCard(i, mode)).join('')}</div>`
-          : emptyState(active ? 'No listings match these filters' : 'No listings yet',
-            active ? 'Try a wider date range or clear a filter.' : 'Check back later, or report an item yourself.',
-            active ? '<button type="button" class="secondary" data-act="clear-filters">Clear filters</button>' : '<button type="button" data-go="report" data-type="lost">Report a lost item</button>')}
+      <div id="search-results" aria-live="polite">
+      ${searchResultsMarkup(items, loadError, active, mode)}
       </div>
     </section>`;
   }

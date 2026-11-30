@@ -78,8 +78,9 @@ test('both nav states match the strict link order and hide Alerts', () => {
 });
 
 test('recently listed uses live active listings and a separate handover-verified feed', () => {
-  const start = app.indexOf('async function viewHome()');
-  const end = app.indexOf('\n  function ', start + 10);
+  const start = app.indexOf('function homeBoardMarkup(items, loadError, hasDemo)');
+  const viewStart = app.indexOf('async function viewHome()');
+  const end = app.indexOf('\n  function ', viewStart + 10);
   const view = app.slice(start, end);
   assert.doesNotMatch(view, /featuredTitles/);
   assert.match(view, /api\/public\/items/);
