@@ -39,7 +39,7 @@ app.use((req, res, next) => {
   const inlineScriptHashes = computeCSP();
   res.setHeader(
     'Content-Security-Policy',
-    `default-src 'self'; base-uri 'self'; font-src 'self' https: data:; form-action 'self'; frame-ancestors 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' ${inlineScriptHashes.join(' ')}; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'${cfg.publicUrl.startsWith('https://') ? ' upgrade-insecure-requests' : ''}`
+    `default-src 'self'; base-uri 'self'; font-src 'self' https: data:; form-action 'self'; frame-ancestors 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' ${inlineScriptHashes.join(' ')}; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'${cfg.publicUrl.startsWith('https://') ? ' upgrade-insecure-requests' : ''}`
   );
   next();
 });

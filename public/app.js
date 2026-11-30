@@ -1346,8 +1346,9 @@
     const found = d.type === 'found';
     const labels = ['What', 'Where and when', 'Details', 'Review'];
     const titleLength = clean(d.title).length;
+    const hasSelectedFile = Boolean(state.reportFile);
     const preview = state.reportPhotoUrl
-      ? `<div class="photo-preview"><img src="${esc(state.reportPhotoUrl)}" alt="Selected photo preview"><button type="button" class="secondary" data-act="photo-remove">${icon('trash')}<span class="btn-label">Remove photo</span></button></div>`
+      ? `<div class="photo-preview"><img src="${esc(state.reportPhotoUrl)}" alt="${hasSelectedFile ? 'Selected photo preview' : 'Uploaded photo preview'}" data-report-photo="1">${hasSelectedFile ? `<button type="button" class="secondary" data-act="photo-remove">${icon('trash')}<span class="btn-label">Remove photo</span></button>` : ''}</div>`
       : '';
 
     let stepBody = '';
@@ -3035,7 +3036,18 @@
     if (e.target.id === 'report-photo') {
       collectReportForm();
       const file = e.target.files && e.target.files[0];
-      if (!file) return;
+      if (!file) {
+        // Picker cancelled or cleared - remove any previously selected file.
+        if (state.reportFile) {
+          state.reportFile = null;
+          if (state.reportPhotoUrl && String(state.reportPhotoUrl).startsWith('blob:')) {
+            try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
+          }
+          state.reportPhotoUrl = null;
+          render();
+        }
+        return;
+      }
       if (!['image/jpeg', 'image/png'].includes(file.type)) {
         e.target.value = '';
         return toast('Choose a JPEG or PNG image.', 'warning');
@@ -3045,7 +3057,7 @@
         return toast('Photo is too large (2 MB maximum).', 'warning');
       }
       state.reportFile = file;
-      if (state.reportPhotoUrl) {
+      if (state.reportPhotoUrl && String(state.reportPhotoUrl).startsWith('blob:')) {
         try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
       }
       state.reportPhotoUrl = URL.createObjectURL(file);

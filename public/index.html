@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-7P05omsTyP7rNFyG35yqBmeDdWXFSkt/ifU00egSzBs='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-t3j8W35lKbw42s9LR96aaKDjjsRssHFXHvgGrCU6gHI='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
   <meta name="theme-color" content="#F7F5F0">
   <meta name="description" content="FindU — campus lost-and-found noticeboard with private proof review. Guest browsing and reporting need no account.">
   <title>FindU: Lost on Campus, Found with FindU</title>
@@ -3859,8 +3859,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     const found = d.type === 'found';
     const labels = ['What', 'Where and when', 'Details', 'Review'];
     const titleLength = clean(d.title).length;
+    const hasSelectedFile = Boolean(state.reportFile);
     const preview = state.reportPhotoUrl
-      ? `<div class="photo-preview"><img src="${esc(state.reportPhotoUrl)}" alt="Selected photo preview"><button type="button" class="secondary" data-act="photo-remove">${icon('trash')}<span class="btn-label">Remove photo</span></button></div>`
+      ? `<div class="photo-preview"><img src="${esc(state.reportPhotoUrl)}" alt="${hasSelectedFile ? 'Selected photo preview' : 'Uploaded photo preview'}" data-report-photo="1">${hasSelectedFile ? `<button type="button" class="secondary" data-act="photo-remove">${icon('trash')}<span class="btn-label">Remove photo</span></button>` : ''}</div>`
       : '';
 
     let stepBody = '';
@@ -5548,7 +5549,18 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     if (e.target.id === 'report-photo') {
       collectReportForm();
       const file = e.target.files && e.target.files[0];
-      if (!file) return;
+      if (!file) {
+        // Picker cancelled or cleared - remove any previously selected file.
+        if (state.reportFile) {
+          state.reportFile = null;
+          if (state.reportPhotoUrl && String(state.reportPhotoUrl).startsWith('blob:')) {
+            try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
+          }
+          state.reportPhotoUrl = null;
+          render();
+        }
+        return;
+      }
       if (!['image/jpeg', 'image/png'].includes(file.type)) {
         e.target.value = '';
         return toast('Choose a JPEG or PNG image.', 'warning');
@@ -5558,7 +5570,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         return toast('Photo is too large (2 MB maximum).', 'warning');
       }
       state.reportFile = file;
-      if (state.reportPhotoUrl) {
+      if (state.reportPhotoUrl && String(state.reportPhotoUrl).startsWith('blob:')) {
         try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
       }
       state.reportPhotoUrl = URL.createObjectURL(file);

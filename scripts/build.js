@@ -31,7 +31,7 @@ html = html.replace(appPattern, (_match, open, _old, close) => `${open}${app}\n 
 const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
 if (inlineScripts.length === 0) throw new Error('No inline scripts found; refusing to build without a CSP');
 const hashes = inlineScripts.map((script) => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
-const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' ${hashes.join(' ')}; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">`;
+const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' ${hashes.join(' ')}; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">`;
 
 // Replace any previously generated meta tag so repeated builds are idempotent.
 html = html.replace(/\n  <meta http-equiv="Content-Security-Policy"[^>]*>/, '');
