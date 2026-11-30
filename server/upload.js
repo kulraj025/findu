@@ -106,6 +106,9 @@ async function savePhoto(buf) {
   const key = `${cfg.storage.bucket}/items/${crypto.randomUUID()}${ext}`;
 
   if (cfg.storage.driver === 'blob') {
+    if (!cfg.storage.token) {
+      throw bad('Photo uploads are not configured right now. Please submit without a photo or try again later.');
+    }
     const { put } = require('@vercel/blob');
     const blob = await put(key, stripped, {
       access: 'public',

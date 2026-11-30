@@ -201,16 +201,20 @@
     }
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (controller) pendingRequests.add(controller);
-    let res;
     try {
       const init = { method, headers, body, credentials: 'same-origin' };
       if (controller) init.signal = controller.signal;
-      res = await fetch(url, init);
+      const res = await fetch(url, init);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      if (!res.ok) {
+        const err = new Error(data.error || `Request failed (${res.status})`);
+        err.api = true;
+        throw err;
+      }
       return data;
     } catch (err) {
       if (err && err.name === 'AbortError') throw new Error('Request cancelled.');
+      if (err && err.api) throw err;
       throw new Error('We could not reach FindU. Check your connection and try again.');
     } finally {
       if (controller) pendingRequests.delete(controller);
@@ -410,8 +414,14 @@
   }
 
   function emptyState(title, text, actionHtml) {
-    return `<div class="empty-state">${itemArt('Other', '', 'lost')}
-      <p class="empty-title">${esc(title)}</p><p>${esc(text)}</p>${actionHtml || ''}</div>`;
+    return `<div class="empty-state">
+      <span class="empty-state-icon" aria-hidden="true">${icon('inbox')}</span>
+      <div class="empty-state-body">
+        <p class="empty-title">${esc(title)}</p>
+        <p>${esc(text)}</p>
+        ${actionHtml ? `<div class="button-row">${actionHtml}</div>` : ''}
+      </div>
+    </div>`;
   }
 
   function sectionHead(eyebrow, title, actionHtml) {
@@ -426,7 +436,7 @@
   function itemCard(item, mode) {
     const isFallback = !item.photoUrl;
     const photo = item.photoUrl
-      ? `<img class="thumb" src="${esc(item.photoUrl)}" alt="" loading="lazy" data-fallback="${esc(artFor(item.category, item.title))}">`
+      ? `<img class="thumb" src="${esc(item.photoUrl)}" alt="Photo of reported item" loading="lazy" data-report-photo="1">`
       : itemArt(item.category, item.title, item.type);
     const demo = item.demo ? '<span class="chip chip-demo">Example</span>' : '';
     const match = item.matchReasons && item.matchReasons.length
@@ -846,10 +856,10 @@
         : emptyState('No verified handovers yet', 'A returned record is shown here only after staff record the handover.');
 
     const collage = [
-      { art: itemArt('Wallet or card', 'wallet', 'found'), label: 'Wallet' },
-      { art: itemArt('Electronics', 'phone charger', 'found'), label: 'Electronics' },
       { art: itemArt('Keys', 'keys', 'found'), label: 'Keys' },
-      { art: itemArt('Bag', 'backpack', 'found'), label: 'Backpack' }
+      { art: itemArt('Wallet or card', 'wallet', 'found'), label: 'Wallet' },
+      { art: itemArt('Electronics', 'earbuds', 'found'), label: 'Electronics' },
+      { art: itemArt('Bag', 'backpack', 'found'), label: 'Bag' }
     ];
 
     return `<section class="hero">
@@ -860,31 +870,45 @@
         ${settings.home_notice ? `<div class="notice-bar" role="status">${esc(settings.home_notice)}</div>` : ''}
         <form id="home-search-form" class="hero-search">
           <label class="sr-only" for="home-q">Search the board</label>
-          <input id="home-q" type="search" name="q" placeholder="Search an item, colour, or detail">
-          ${combo('category', 'Category', CATS, '', 'All categories', '')}
+          <input id="home-q" type="search" name="q" placeholder="Search by item, colour, or place">
           <button type="submit">${icon('search')}<span class="btn-label">Search</span></button>
         </form>
         <div class="primary-actions">
           <button type="button" class="action action-lost" data-go="report" data-type="lost">
             <span class="action-icon">${icon('search')}</span>
-            <span class="action-text"><b>I lost something…</b><small>Describe the item and when you lost it.</small></span>
+            <span class="action-text"><span class="action-title">I lost something</span><span class="action-copy">Tell us what is missing and where.</span></span>
             <span class="action-arrow">${icon('arrow')}</span>
           </button>
           <button type="button" class="action action-found" data-go="report" data-type="found">
             <span class="action-icon">${icon('inbox')}</span>
-            <span class="action-text"><b>I found something…</b><small>Report the item and the general area.</small></span>
+            <span class="action-text"><span class="action-title">I found something</span><span class="action-copy">Share the item and the general area.</span></span>
             <span class="action-arrow">${icon('arrow')}</span>
           </button>
         </div>
         <button type="button" class="text-link" data-go="search">Browse the public board →</button>
       </div>
-      <aside class="hero-visual reveal" aria-label="Illustration of common campus items, not real reports">
-        <p class="note-kicker">Common campus items</p>
-        <div class="hero-collage">
-          ${collage.map((tile) => `<div class="collage-card"><span class="collage-tile">${tile.art}</span><span class="collage-caption">${esc(tile.label)}</span></div>`).join('')}
-        </div>
-        <p class="hero-caption">Illustrative photos of the kinds of things people report.<br>These are not real cases or confirmed handovers.</p>
-      </aside>
+    </section>
+
+    <section class="section-block reveal">
+      ${sectionHead('Browse by category', 'Find a common item faster', '<span class="fine-print">Illustrative photos only</span>')}
+      <div class="category-tiles" role="list">
+        ${[
+          { category: 'Keys', label: 'Keys', title: 'keys' },
+          { category: 'Wallet or card', label: 'Wallets & cards', title: 'wallet' },
+          { category: 'Electronics', label: 'Electronics', title: 'earbuds' },
+          { category: 'Bag', label: 'Bags', title: 'backpack' },
+          { category: 'Clothing', label: 'Clothing', title: 'scarf' }
+        ].map((tile) => `
+          <button type="button" class="category-tile" role="listitem" data-act="browse-category" data-category="${esc(tile.category)}">
+            <span class="category-tile-media">${itemArt(tile.category, tile.title, 'found')}</span>
+            <span class="category-tile-body">
+              <span class="category-tile-title">${esc(tile.label)}</span>
+              <span class="category-tile-meta">Browse ${esc(tile.label.toLowerCase())}</span>
+            </span>
+            <span class="category-tile-arrow" aria-hidden="true">${icon('arrow')}</span>
+          </button>`).join('')}
+      </div>
+      <p class="fine-print category-tile-note">Category photos are illustrative examples, not photos of reported items.</p>
     </section>
 
     <section class="section-block reveal">
@@ -1021,7 +1045,7 @@
     }
 
     const media = item.photoUrl
-      ? `<img class="detail-photo" src="${esc(item.photoUrl)}" alt="Uploaded photo of ${esc(item.title)}">`
+      ? `<img class="detail-photo" src="${esc(item.photoUrl)}" alt="Uploaded photo of ${esc(item.title)}" data-report-photo="1">`
       : itemArt(item.category, item.title, item.type);
     const demo = item.demo ? '<span class="chip chip-demo">Example listing</span>' : '';
     const mine = state.user && item.mine;
@@ -1169,7 +1193,7 @@
       if (field && field.value !== undefined) draft[key] = String(field.value);
     });
     const file = form.elements.photo && form.elements.photo.files && form.elements.photo.files[0];
-    if (form.elements.photo) state.reportFile = file && file.size ? file : null;
+    if (file && file.size) state.reportFile = file;
     saveDraft();
   }
 
@@ -1247,9 +1271,9 @@
         <div class="field"><span class="field-label">Photo <span class="optional">(optional)</span></span>
           <label class="drop-zone" for="report-photo">
             ${icon('plus')}<span>Drop an image here or choose a file</span>
-            <input id="report-photo" type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif">
+            <input id="report-photo" type="file" name="photo" accept="image/png,image/jpeg">
           </label>
-          <span class="field-note">Only upload a photo you took of the real item. Maximum 2 MB.</span>
+          <span class="field-note">JPEG or PNG only. Only upload a photo you took of the real item. Maximum 2 MB.</span>
           ${preview}
         </div>
         ${found ? `<label class="field"><span class="field-label">Ownership question <span class="public-tag">public</span></span>
@@ -2377,6 +2401,12 @@
         await decideClaim(el.dataset.decision, el);
         return;
       }
+      if (act === 'browse-category') {
+        state.filters = { q: '', category: clean(el.dataset.category), type: '', from: '', to: '', location: '' };
+        persistFilters();
+        go('search');
+        return;
+      }
       if (act === 'clear-filters') {
         state.filters = { q: '', category: '', type: '', from: '', to: '', location: '' };
         persistFilters();
@@ -2777,11 +2807,22 @@
 
   // ---------- delegated events
 
-  // Local fallback when an uploaded or category image fails to load.
+  // Fallback for category/illustrative images only. Never swap an uploaded report
+  // photo for an illustrative category image - that would hide an upload/display failure.
   document.addEventListener('error', (e) => {
     const img = e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'img' ? e.target : null;
     if (!img || img.dataset.fallbackApplied === '1') return;
     img.dataset.fallbackApplied = '1';
+    if (img.dataset.reportPhoto === '1') {
+      const unavailable = Object.assign(document.createElement('div'), {
+        className: 'photo-unavailable',
+        textContent: 'Photo could not be loaded'
+      });
+      unavailable.setAttribute('role', 'img');
+      unavailable.setAttribute('aria-label', 'Uploaded photo could not be loaded');
+      img.replaceWith(unavailable);
+      return;
+    }
     const fallback = img.dataset.fallback || '/images/generic.jpg';
     if (img.getAttribute('src') !== fallback) {
       img.src = fallback;
@@ -2883,14 +2924,21 @@
     if (e.target.id === 'report-photo') {
       collectReportForm();
       const file = e.target.files && e.target.files[0];
-      if (file && file.size) {
-        state.reportFile = file;
-        if (state.reportPhotoUrl) {
-          try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
-        }
-        state.reportPhotoUrl = URL.createObjectURL(file);
-        render();
+      if (!file) return;
+      if (!['image/jpeg', 'image/png'].includes(file.type)) {
+        e.target.value = '';
+        return toast('Choose a JPEG or PNG image.', 'warning');
       }
+      if (file.size > 2 * 1024 * 1024) {
+        e.target.value = '';
+        return toast('Photo is too large (2 MB maximum).', 'warning');
+      }
+      state.reportFile = file;
+      if (state.reportPhotoUrl) {
+        try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
+      }
+      state.reportPhotoUrl = URL.createObjectURL(file);
+      render();
     }
   });
 
@@ -2913,7 +2961,8 @@
     zone.classList.remove('dragging');
     collectReportForm();
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (!file || !file.type.startsWith('image/')) return toast('Choose an image file.', 'warning');
+    if (!file || !['image/jpeg', 'image/png'].includes(file.type)) return toast('Choose a JPEG or PNG image.', 'warning');
+    if (file.size > 2 * 1024 * 1024) return toast('Photo is too large (2 MB maximum).', 'warning');
     state.reportFile = file;
     if (state.reportPhotoUrl) {
       try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }

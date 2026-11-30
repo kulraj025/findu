@@ -104,11 +104,15 @@ test('how-it-works uses numbered circles and no decorative icon tiles', () => {
   assert.match(css, /\.how-line::before \{[\s\S]{0,220}top: 24px/);
 });
 
-test('hero search wraps and never truncates the category label', () => {
-  assert.match(css, /\.hero-search \{[\s\S]{0,200}flex-wrap: wrap/);
-  assert.match(css, /min-width: 220px/);
-  assert.match(css, /\.hero-search \.combo \{[\s\S]{0,160}min-width: 180px/);
-  assert.match(css, /\.hero-search \.combo-value \{[^}]*text-overflow: clip/);
+test('hero search is simple, wide, and has no category dropdown', () => {
+  const start = app.indexOf('async function viewHome()');
+  const end = app.indexOf('\n  async function viewSearch', start + 10);
+  const view = app.slice(start, end);
+  assert.match(css, /\.hero-search \{[\s\S]{0,220}flex-wrap: wrap/);
+  assert.match(css, /\.hero-search > input\[type="search"\][\s\S]{0,120}min-width: 0/);
+  assert.match(view, /Search by item, colour, or place/);
+  assert.doesNotMatch(view, /home-search-form[\s\S]{0,300}All categories/);
+  assert.doesNotMatch(view, /home-search-form[\s\S]{0,300}\$\{combo\('category'/);
 });
 
 test('public homepage publishes no invented performance figures', () => {

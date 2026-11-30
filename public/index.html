@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-CIFS7O0t3QqKXB7Ioagus3TzNvDrWttbDcEzVh1Ruko='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-Tw4ViH9u830U07Kfc/apW6Dlm642L73f7MJxO9RUHzY='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
   <meta name="theme-color" content="#F7F5F0">
   <meta name="description" content="FindU — campus lost-and-found noticeboard with private proof review. Guest browsing and reporting need no account.">
   <title>FindU: Lost on Campus, Found with FindU</title>
@@ -30,6 +30,14 @@
   --primary-active: #134E4A;
   --primary-tint: #CCFBF1;
   --on-primary: #FFFFFF;
+
+  /* Warm secondary action: restrained amber, never a neon accent. */
+  --accent: #B45309;
+  --accent-hover: #92400E;
+  --accent-active: #78350F;
+  --accent-tint: #FDF1DE;
+  --accent-hover-tint: #FBE6C4;
+  --on-accent: #FFFFFF;
 
   --amber: #D97706;
   --amber-ink: #92400E;
@@ -61,6 +69,15 @@
   --font: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ease: cubic-bezier(.2, .7, .3, 1);
+
+  /* Deliberate type scale. Sizes clamp so headlines stay strong without wrapping. */
+  --type-xs: 13px;
+  --type-sm: 14px;
+  --type-base: 16px;
+  --type-lg: 18px;
+  --type-xl: 22px;
+  --type-2xl: clamp(28px, 3.2vw, 38px);
+  --type-hero: clamp(42px, 5.6vw, 68px);
 }
 
 html[data-theme="dark"] {
@@ -82,6 +99,13 @@ html[data-theme="dark"] {
   --primary-active: #14B8A6;
   --primary-tint: #103A34;
   --on-primary: #07110F;
+
+  --accent: #F5B971;
+  --accent-hover: #FCD34D;
+  --accent-active: #FBBF24;
+  --accent-tint: #2E2418;
+  --accent-hover-tint: #3A2D1B;
+  --on-accent: #1B1206;
 
   --amber: #FBBF24;
   --amber-ink: #FCD34D;
@@ -140,10 +164,10 @@ h1, h2, h3, h4 {
   line-height: 1.15;
 }
 
-h1 { font-size: clamp(40px, 6vw, 64px); letter-spacing: -.03em; }
-h2 { font-size: clamp(24px, 3vw, 32px); }
-h3 { font-size: 20px; }
-h4 { font-size: 16px; }
+h1 { font-size: var(--type-hero); letter-spacing: -.035em; }
+h2 { font-size: var(--type-2xl); letter-spacing: -.025em; }
+h3 { font-size: var(--type-xl); }
+h4 { font-size: var(--type-base); }
 
 a {
   color: var(--primary);
@@ -390,7 +414,7 @@ main.page-enter { animation: page-in .2s cubic-bezier(.2, .7, .3, 1) both; }
 }
 .panel > * + * { margin-top: 16px; }
 .wide-panel { max-width: 800px; }
-.section-block { margin-top: 48px; }
+.section-block { max-width: 1240px; margin: 56px auto 0; }
 .section-head {
   display: flex;
   align-items: flex-end;
@@ -691,50 +715,52 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 /* --------------------------------------------------------------- hero */
 
 .hero {
-  display: grid;
-  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
-  align-items: center;
-  gap: 48px;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 48px;
+  padding: 40px;
   border: 1px solid var(--border);
   border-radius: var(--r-hero);
   background: var(--surface);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-2);
 }
-.hero-copy > * + * { margin-top: 24px; }
-.hero-copy .hero-line { max-width: 52ch; }
-.hero-copy h1 { white-space: normal; }
+.hero-copy { max-width: 980px; }
+.hero-copy > * + * { margin-top: 20px; }
+.hero-copy .hero-line { max-width: 62ch; color: var(--secondary); font-size: var(--type-lg); line-height: 1.55; }
+.hero-copy h1 { white-space: normal; text-wrap: balance; }
 .hero-search {
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
   gap: 12px;
-  max-width: 620px;
+  max-width: 760px;
   margin-top: 24px;
 }
-.hero-search > input[type="search"] { flex: 1 1 220px; min-width: 220px; min-height: 56px; }
-.hero-search .combo { flex: 0 1 180px; min-width: 180px; }
-.hero-search .combo-trigger { min-height: 56px; }
-.hero-search .combo-value { white-space: nowrap; overflow: visible; text-overflow: clip; }
-.hero-search > button { flex: 0 0 auto; min-height: 48px; align-self: center; white-space: nowrap; }
+.hero-search > input[type="search"] { flex: 1 1 320px; min-width: 0; min-height: 56px; }
+.hero-search > button { flex: 0 0 auto; min-height: 56px; padding-inline: 28px; white-space: nowrap; }
 
 .hero-visual {
   position: relative;
   min-width: 0;
-  min-height: 400px;
   padding: 24px;
   border: 1px solid var(--border);
   border-radius: var(--r-hero);
   background: var(--surface-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6);
   overflow: hidden;
 }
-.hero-visual > * + * { margin-top: 16px; }
+.hero-visual > * + * { margin-top: 18px; }
+.hero-visual-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hero-visual-head b { font-size: var(--type-base); }
+.hero-visual-head span { color: var(--muted); font-size: var(--type-xs); letter-spacing: .04em; text-transform: uppercase; }
 .hero-collage {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 .collage-card { display: grid; gap: 8px; min-width: 0; }
 .collage-tile {
@@ -743,22 +769,72 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   border: 1px solid var(--border);
   border-radius: var(--r-card);
   background: var(--surface);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-2);
   overflow: hidden;
 }
-.collage-tile .item-art { display: block; width: 100%; height: 100%; }
-.collage-caption { color: var(--text); font-size: 14px; font-weight: 700; text-align: center; }
-.hero-caption { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.collage-tile .item-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.collage-caption { color: var(--text); font-size: var(--type-sm); font-weight: 700; text-align: center; }
+.hero-caption { color: var(--muted); font-size: var(--type-sm); line-height: 1.6; }
+
+.category-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+.category-tile {
+  display: grid;
+  gap: 0;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+  transition: transform .18s var(--ease), box-shadow .18s ease, border-color .18s ease;
+}
+.category-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-3);
+}
+.category-tile:active:not(:disabled) { transform: translateY(0); box-shadow: var(--shadow-1); }
+.category-tile:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.category-tile-media { display: block; aspect-ratio: 4 / 3; background: var(--surface-subtle); overflow: hidden; }
+.category-tile-media .item-art { display: block; width: 100%; height: 100%; object-fit: cover; }
+.category-tile-body { display: grid; gap: 2px; padding: 14px 16px 0; min-width: 0; }
+.category-tile-title { font-size: 16px; font-weight: 750; line-height: 1.3; color: var(--text); }
+.category-tile-meta { font-size: 13px; color: var(--muted); }
+.category-tile-arrow {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 10px 16px 16px;
+  border-radius: 50%;
+  background: var(--surface-subtle);
+  color: var(--primary);
+}
+.category-tile:hover .category-tile-arrow { background: var(--primary-tint); }
+.category-tile-note { margin-top: 12px; }
 
 /* Immediate public shell: visible on first paint before auth/provider checks finish. */
 .shell-hero {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 48px;
+  padding: 40px;
 }
-.shell-hero > * + * { margin-top: 24px; }
-.shell-line { max-width: 52ch; color: var(--secondary); }
-.shell-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 720px; }
+.shell-hero > * + * { margin-top: 20px; }
+.shell-line { max-width: 58ch; color: var(--secondary); font-size: var(--type-lg); }
+.shell-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .startup-error { max-width: 720px; margin: 48px auto; }
 .startup-error > * + * { margin-top: 16px; }
 
@@ -836,29 +912,65 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   gap: 48px;
 }
 .intro-copy > * + * { margin-top: 24px; }
-.primary-actions { display: grid; gap: 16px; }
+.primary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .action {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 20px;
+  grid-template-columns: 52px minmax(0, 1fr) 32px;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   width: 100%;
-  min-height: 72px;
-  padding: 16px 24px;
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--primary);
-  border-radius: var(--r-card);
-  background: var(--surface);
+  min-height: 116px;
+  padding: 20px;
+  border: 1px solid transparent;
+  border-radius: 20px;
   color: var(--text);
   text-align: left;
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-2);
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .18s var(--ease), box-shadow .18s ease;
 }
-.action-lost { border-left-color: var(--primary); }
-.action-found { border-left-color: var(--violet); }
-.action:hover { background: var(--surface-subtle); border-color: var(--primary); transform: translateY(-2px); box-shadow: var(--shadow-2); }
-.action b { display: block; font-size: 16px; font-weight: 700; }
-.action small { display: block; margin-top: 8px; color: var(--muted); font-size: 14px; }
-.action .ico:last-child { color: var(--primary); }
+.action-lost { background: var(--primary); color: var(--on-primary); }
+.action-found { background: var(--accent-tint); border-color: rgba(180, 83, 9, .22); }
+.action-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+}
+.action-icon .ico { width: 24px; height: 24px; }
+.action-lost .action-icon { background: rgba(255, 255, 255, .16); color: var(--on-primary); }
+.action-found .action-icon { background: var(--accent); color: var(--on-accent); }
+.action-text { min-width: 0; }
+.action-title {
+  display: block;
+  font-size: clamp(18px, 1.8vw, 22px);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -.02em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.action-copy { display: block; margin-top: 6px; font-size: var(--type-sm); line-height: 1.35; }
+.action-lost .action-copy { color: rgba(255, 255, 255, .84); }
+.action-found .action-copy { color: var(--secondary); }
+.action-arrow {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  transition: transform .18s var(--ease), background-color .18s ease;
+}
+.action-arrow .ico { width: 18px; height: 18px; }
+.action-lost .action-arrow { background: rgba(255, 255, 255, .16); }
+.action-found .action-arrow { background: var(--surface); color: var(--accent); }
+.action:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-3); }
+.action-lost:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.action-found:hover:not(:disabled) { background: var(--accent-hover-tint); border-color: var(--accent); }
+.action:active:not(:disabled) { transform: translateY(0); box-shadow: var(--shadow-1); }
+.action-lost:active:not(:disabled) { background: var(--primary-active); }
+.action-found:active:not(:disabled) { background: var(--accent-hover-tint); }
+.action:hover:not(:disabled) .action-arrow { transform: translateX(2px); }
 .desk-note { border-top: 4px solid var(--primary); }
 .desk-note > * + * { margin-top: 16px; }
 .note-kicker { color: var(--muted); font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
@@ -878,7 +990,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   min-height: 128px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--r-card);
+  border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--shadow-1);
   overflow: hidden;
@@ -951,28 +1063,28 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
 .empty-state {
   display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 32px;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 24px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--r-card);
   background: var(--surface);
 }
-.empty-state > div { min-width: 0; }
-.empty-title { margin-bottom: 8px; font-size: 20px; font-weight: 700; }
-.empty-state p { color: var(--muted); font-size: 14px; }
-.empty-state .button-row { margin-top: 16px; }
-.empty-illustration {
-  display: grid;
+.empty-state-icon {
+  display: inline-grid;
   place-items: center;
-  width: 96px;
-  height: 96px;
+  width: 36px;
+  height: 36px;
   flex: 0 0 auto;
-  border-radius: var(--r-card);
+  border-radius: 10px;
   background: var(--surface-subtle);
-  color: var(--tertiary);
+  color: var(--secondary);
 }
-.empty-illustration svg { width: 64px; height: 64px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.empty-state-icon .ico { width: 20px; height: 20px; }
+.empty-state-body { min-width: 0; }
+.empty-title { margin: 0 0 4px; font-size: 18px; font-weight: 700; }
+.empty-state p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.empty-state .button-row { margin-top: 12px; }
 
 /* -------------------------------------------------------------- detail */
 
@@ -1680,7 +1792,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
 @media (max-width: 1024px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
-  .hero-visual { display: none; }
+  .category-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .detail-layout { grid-template-columns: minmax(0, 1fr); }
   .detail-side { position: static; }
   .side-actions button { width: 100%; }
@@ -1693,13 +1805,13 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   .account-pop { top: 64px; left: 8px; right: 8px; width: auto; }
 
   .shell-hero { padding: 24px 16px; }
-  .shell-actions { grid-template-columns: 1fr; }
+  .shell-actions, .primary-actions { grid-template-columns: 1fr; }
 
   main { padding: 24px 16px 112px; }
   .foot { padding: 24px 16px 96px; }
   .panel, .desk-note, .auth-notes, .staff-panel { padding: 24px; }
-  .hero { grid-template-columns: minmax(0, 1fr); padding: 24px; }
-  .hero-visual { display: none; }
+  .hero { padding: 24px; }
+  .category-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .desk-intro, .auth-layout, .help-grid, .privacy-grid, .choice-row,
   .detail-head, .evidence-grid, .comparison, .steps, .stats-strip,
   .item-list[data-view="grid"], .item-list.grid,
@@ -1710,6 +1822,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   .detail-photo { width: 100%; max-width: 420px; }
   .item-card { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; }
   .thumb { width: 96px; height: 80px; }
+  .action { grid-template-columns: 44px minmax(0, 1fr) 28px; min-height: 100px; padding: 16px; gap: 12px; }
+  .action-icon { width: 44px; height: 44px; border-radius: 14px; }
+  .action-title { white-space: normal; font-size: 18px; }
   .cta-band { flex-direction: column; align-items: flex-start; }
 
   .filters {
@@ -1938,7 +2053,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .status-guide-wrap { scroll-margin-top: 96px; }
 
 /* item media */
-.card-media { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--r-card); background: var(--surface-subtle); }
+.card-media { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--r-card); background: var(--surface-subtle); border: 1px solid var(--border); }
 .card-media > img, .card-media > .item-art { display: block; width: 100%; height: 100%; object-fit: cover; }
 .media-badges { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100% - 24px); }
 .media-match { position: absolute; top: 12px; right: 12px; max-width: calc(100% - 24px); }
@@ -1954,10 +2069,11 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .revoked-row { opacity: .85; }
 .chip-match { border-color: var(--amber); background: var(--amber-tint); color: var(--amber-ink); }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 8px; color: var(--muted); font-size: 14px; }
-.view-hint { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 700; opacity: 0; transition: opacity .18s ease; }
+.view-hint { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 700; opacity: .72; transition: opacity .18s ease, color .18s ease; }
 .item-card:hover .view-hint, .item-card:focus-within .view-hint { opacity: 1; }
 .item-art { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; color: var(--muted); }
 .image-missing { display: grid; place-items: center; min-height: 160px; color: var(--muted); font-size: 14px; background: var(--surface-subtle); }
+.photo-unavailable { display: grid; place-items: center; min-height: 160px; padding: 16px; border-radius: inherit; background: var(--surface-subtle); color: var(--muted); font-size: 14px; text-align: center; }
 .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }
 .item-grid .card-grid { min-width: 0; }
 .card-list { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; gap: 24px; }
@@ -2109,11 +2225,23 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .expiry-note .ico { color: var(--primary); }
 .expiry-timer { font-weight: 700; color: var(--text); }
 .type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.type-card { display: grid; gap: 8px; min-height: 176px; padding: 8px; border: 1px solid var(--border-strong); border-radius: var(--r-card); background: var(--surface); color: var(--text); text-align: left; }
-.type-card .item-art { height: 96px; border-radius: var(--r-control); }
+.type-card {
+  display: grid;
+  gap: 10px;
+  min-height: 192px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  box-shadow: var(--shadow-1);
+}
+.type-card .item-art { height: 112px; border-radius: var(--r-control); }
 .type-card b { font-size: 16px; }
-.type-card span { color: var(--muted); font-size: 14px; }
-.type-card.selected { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
+.type-card span { color: var(--muted); font-size: 14px; line-height: 1.4; }
+.type-card:hover:not(:disabled) { border-color: var(--primary); box-shadow: var(--shadow-2); transform: translateY(-1px); }
+.type-card.selected { border-color: var(--primary); background: var(--primary-tint); color: var(--primary-active); box-shadow: 0 0 0 1px var(--primary), var(--shadow-2); }
 .step-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 24px 0 32px; padding: 0; list-style: none; }
 .step-bar button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 700; }
 .step-bar .current button { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
@@ -2280,9 +2408,17 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       <p class="eyebrow">Campus lost &amp; found</p>
       <h1 id="shell-title">Lost something?</h1>
       <p class="shell-line">Report a lost or found item on campus. Browsing and reporting are open to everyone.</p>
-      <div class="shell-actions">
-        <button type="button" class="action action-lost" data-go="report" data-type="lost"><span class="action-text"><b>I lost something</b></span></button>
-        <button type="button" class="action action-found" data-go="report" data-type="found"><span class="action-text"><b>I found something</b></span></button>
+      <div class="shell-actions primary-actions">
+        <button type="button" class="action action-lost" data-go="report" data-type="lost">
+          <span class="action-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg></span>
+          <span class="action-text"><span class="action-title">I lost something</span><span class="action-copy">Tell us what is missing and where.</span></span>
+          <span class="action-arrow"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
+        </button>
+        <button type="button" class="action action-found" data-go="report" data-type="found">
+          <span class="action-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 13h5l2 3h4l2-3h5v7H3z"></path><path d="m3 13 2-7h14l2 7"></path></svg></span>
+          <span class="action-text"><span class="action-title">I found something</span><span class="action-copy">Share the item and the general area.</span></span>
+          <span class="action-arrow"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
+        </button>
       </div>
       <button type="button" class="text-link" data-go="search">Browse the public board →</button>
       <p class="fine-print" role="status">Loading the board…</p>
@@ -2578,16 +2714,20 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     }
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (controller) pendingRequests.add(controller);
-    let res;
     try {
       const init = { method, headers, body, credentials: 'same-origin' };
       if (controller) init.signal = controller.signal;
-      res = await fetch(url, init);
+      const res = await fetch(url, init);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      if (!res.ok) {
+        const err = new Error(data.error || `Request failed (${res.status})`);
+        err.api = true;
+        throw err;
+      }
       return data;
     } catch (err) {
       if (err && err.name === 'AbortError') throw new Error('Request cancelled.');
+      if (err && err.api) throw err;
       throw new Error('We could not reach FindU. Check your connection and try again.');
     } finally {
       if (controller) pendingRequests.delete(controller);
@@ -2787,8 +2927,14 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   }
 
   function emptyState(title, text, actionHtml) {
-    return `<div class="empty-state">${itemArt('Other', '', 'lost')}
-      <p class="empty-title">${esc(title)}</p><p>${esc(text)}</p>${actionHtml || ''}</div>`;
+    return `<div class="empty-state">
+      <span class="empty-state-icon" aria-hidden="true">${icon('inbox')}</span>
+      <div class="empty-state-body">
+        <p class="empty-title">${esc(title)}</p>
+        <p>${esc(text)}</p>
+        ${actionHtml ? `<div class="button-row">${actionHtml}</div>` : ''}
+      </div>
+    </div>`;
   }
 
   function sectionHead(eyebrow, title, actionHtml) {
@@ -2803,7 +2949,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   function itemCard(item, mode) {
     const isFallback = !item.photoUrl;
     const photo = item.photoUrl
-      ? `<img class="thumb" src="${esc(item.photoUrl)}" alt="" loading="lazy" data-fallback="${esc(artFor(item.category, item.title))}">`
+      ? `<img class="thumb" src="${esc(item.photoUrl)}" alt="Photo of reported item" loading="lazy" data-report-photo="1">`
       : itemArt(item.category, item.title, item.type);
     const demo = item.demo ? '<span class="chip chip-demo">Example</span>' : '';
     const match = item.matchReasons && item.matchReasons.length
@@ -3223,10 +3369,10 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         : emptyState('No verified handovers yet', 'A returned record is shown here only after staff record the handover.');
 
     const collage = [
-      { art: itemArt('Wallet or card', 'wallet', 'found'), label: 'Wallet' },
-      { art: itemArt('Electronics', 'phone charger', 'found'), label: 'Electronics' },
       { art: itemArt('Keys', 'keys', 'found'), label: 'Keys' },
-      { art: itemArt('Bag', 'backpack', 'found'), label: 'Backpack' }
+      { art: itemArt('Wallet or card', 'wallet', 'found'), label: 'Wallet' },
+      { art: itemArt('Electronics', 'earbuds', 'found'), label: 'Electronics' },
+      { art: itemArt('Bag', 'backpack', 'found'), label: 'Bag' }
     ];
 
     return `<section class="hero">
@@ -3237,31 +3383,45 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         ${settings.home_notice ? `<div class="notice-bar" role="status">${esc(settings.home_notice)}</div>` : ''}
         <form id="home-search-form" class="hero-search">
           <label class="sr-only" for="home-q">Search the board</label>
-          <input id="home-q" type="search" name="q" placeholder="Search an item, colour, or detail">
-          ${combo('category', 'Category', CATS, '', 'All categories', '')}
+          <input id="home-q" type="search" name="q" placeholder="Search by item, colour, or place">
           <button type="submit">${icon('search')}<span class="btn-label">Search</span></button>
         </form>
         <div class="primary-actions">
           <button type="button" class="action action-lost" data-go="report" data-type="lost">
             <span class="action-icon">${icon('search')}</span>
-            <span class="action-text"><b>I lost something…</b><small>Describe the item and when you lost it.</small></span>
+            <span class="action-text"><span class="action-title">I lost something</span><span class="action-copy">Tell us what is missing and where.</span></span>
             <span class="action-arrow">${icon('arrow')}</span>
           </button>
           <button type="button" class="action action-found" data-go="report" data-type="found">
             <span class="action-icon">${icon('inbox')}</span>
-            <span class="action-text"><b>I found something…</b><small>Report the item and the general area.</small></span>
+            <span class="action-text"><span class="action-title">I found something</span><span class="action-copy">Share the item and the general area.</span></span>
             <span class="action-arrow">${icon('arrow')}</span>
           </button>
         </div>
         <button type="button" class="text-link" data-go="search">Browse the public board →</button>
       </div>
-      <aside class="hero-visual reveal" aria-label="Illustration of common campus items, not real reports">
-        <p class="note-kicker">Common campus items</p>
-        <div class="hero-collage">
-          ${collage.map((tile) => `<div class="collage-card"><span class="collage-tile">${tile.art}</span><span class="collage-caption">${esc(tile.label)}</span></div>`).join('')}
-        </div>
-        <p class="hero-caption">Illustrative photos of the kinds of things people report.<br>These are not real cases or confirmed handovers.</p>
-      </aside>
+    </section>
+
+    <section class="section-block reveal">
+      ${sectionHead('Browse by category', 'Find a common item faster', '<span class="fine-print">Illustrative photos only</span>')}
+      <div class="category-tiles" role="list">
+        ${[
+          { category: 'Keys', label: 'Keys', title: 'keys' },
+          { category: 'Wallet or card', label: 'Wallets & cards', title: 'wallet' },
+          { category: 'Electronics', label: 'Electronics', title: 'earbuds' },
+          { category: 'Bag', label: 'Bags', title: 'backpack' },
+          { category: 'Clothing', label: 'Clothing', title: 'scarf' }
+        ].map((tile) => `
+          <button type="button" class="category-tile" role="listitem" data-act="browse-category" data-category="${esc(tile.category)}">
+            <span class="category-tile-media">${itemArt(tile.category, tile.title, 'found')}</span>
+            <span class="category-tile-body">
+              <span class="category-tile-title">${esc(tile.label)}</span>
+              <span class="category-tile-meta">Browse ${esc(tile.label.toLowerCase())}</span>
+            </span>
+            <span class="category-tile-arrow" aria-hidden="true">${icon('arrow')}</span>
+          </button>`).join('')}
+      </div>
+      <p class="fine-print category-tile-note">Category photos are illustrative examples, not photos of reported items.</p>
     </section>
 
     <section class="section-block reveal">
@@ -3398,7 +3558,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     }
 
     const media = item.photoUrl
-      ? `<img class="detail-photo" src="${esc(item.photoUrl)}" alt="Uploaded photo of ${esc(item.title)}">`
+      ? `<img class="detail-photo" src="${esc(item.photoUrl)}" alt="Uploaded photo of ${esc(item.title)}" data-report-photo="1">`
       : itemArt(item.category, item.title, item.type);
     const demo = item.demo ? '<span class="chip chip-demo">Example listing</span>' : '';
     const mine = state.user && item.mine;
@@ -3546,7 +3706,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       if (field && field.value !== undefined) draft[key] = String(field.value);
     });
     const file = form.elements.photo && form.elements.photo.files && form.elements.photo.files[0];
-    if (form.elements.photo) state.reportFile = file && file.size ? file : null;
+    if (file && file.size) state.reportFile = file;
     saveDraft();
   }
 
@@ -3624,9 +3784,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         <div class="field"><span class="field-label">Photo <span class="optional">(optional)</span></span>
           <label class="drop-zone" for="report-photo">
             ${icon('plus')}<span>Drop an image here or choose a file</span>
-            <input id="report-photo" type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif">
+            <input id="report-photo" type="file" name="photo" accept="image/png,image/jpeg">
           </label>
-          <span class="field-note">Only upload a photo you took of the real item. Maximum 2 MB.</span>
+          <span class="field-note">JPEG or PNG only. Only upload a photo you took of the real item. Maximum 2 MB.</span>
           ${preview}
         </div>
         ${found ? `<label class="field"><span class="field-label">Ownership question <span class="public-tag">public</span></span>
@@ -4754,6 +4914,12 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         await decideClaim(el.dataset.decision, el);
         return;
       }
+      if (act === 'browse-category') {
+        state.filters = { q: '', category: clean(el.dataset.category), type: '', from: '', to: '', location: '' };
+        persistFilters();
+        go('search');
+        return;
+      }
       if (act === 'clear-filters') {
         state.filters = { q: '', category: '', type: '', from: '', to: '', location: '' };
         persistFilters();
@@ -5154,11 +5320,22 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
   // ---------- delegated events
 
-  // Local fallback when an uploaded or category image fails to load.
+  // Fallback for category/illustrative images only. Never swap an uploaded report
+  // photo for an illustrative category image - that would hide an upload/display failure.
   document.addEventListener('error', (e) => {
     const img = e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'img' ? e.target : null;
     if (!img || img.dataset.fallbackApplied === '1') return;
     img.dataset.fallbackApplied = '1';
+    if (img.dataset.reportPhoto === '1') {
+      const unavailable = Object.assign(document.createElement('div'), {
+        className: 'photo-unavailable',
+        textContent: 'Photo could not be loaded'
+      });
+      unavailable.setAttribute('role', 'img');
+      unavailable.setAttribute('aria-label', 'Uploaded photo could not be loaded');
+      img.replaceWith(unavailable);
+      return;
+    }
     const fallback = img.dataset.fallback || '/images/generic.jpg';
     if (img.getAttribute('src') !== fallback) {
       img.src = fallback;
@@ -5260,14 +5437,21 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     if (e.target.id === 'report-photo') {
       collectReportForm();
       const file = e.target.files && e.target.files[0];
-      if (file && file.size) {
-        state.reportFile = file;
-        if (state.reportPhotoUrl) {
-          try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
-        }
-        state.reportPhotoUrl = URL.createObjectURL(file);
-        render();
+      if (!file) return;
+      if (!['image/jpeg', 'image/png'].includes(file.type)) {
+        e.target.value = '';
+        return toast('Choose a JPEG or PNG image.', 'warning');
       }
+      if (file.size > 2 * 1024 * 1024) {
+        e.target.value = '';
+        return toast('Photo is too large (2 MB maximum).', 'warning');
+      }
+      state.reportFile = file;
+      if (state.reportPhotoUrl) {
+        try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }
+      }
+      state.reportPhotoUrl = URL.createObjectURL(file);
+      render();
     }
   });
 
@@ -5290,7 +5474,8 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     zone.classList.remove('dragging');
     collectReportForm();
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (!file || !file.type.startsWith('image/')) return toast('Choose an image file.', 'warning');
+    if (!file || !['image/jpeg', 'image/png'].includes(file.type)) return toast('Choose a JPEG or PNG image.', 'warning');
+    if (file.size > 2 * 1024 * 1024) return toast('Photo is too large (2 MB maximum).', 'warning');
     state.reportFile = file;
     if (state.reportPhotoUrl) {
       try { URL.revokeObjectURL(state.reportPhotoUrl); } catch (_err) { /* ignore */ }

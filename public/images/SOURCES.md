@@ -4,23 +4,23 @@ These images are **illustrative category photos only**. They are not evidence of
 reported, lost, found, matched, or returned item. Report photos, when supplied by a
 reporter, always take precedence over these fallbacks.
 
-All files were downloaded from Unsplash and are used under the
-[Unsplash License](https://unsplash.com/license), which permits free commercial and
-non-commercial use without attribution. Creator and source URL are recorded here for
-traceability. Images were cropped server-side by Unsplash to a consistent 800×600
-(4:3) frame with `fit=crop`, then stored locally so the app does not hotlink or
-depend on a third-party host at runtime.
+All files are stored locally so the app never hotlinks or depends on a third-party
+host at runtime. Sources are Unsplash
+([Unsplash License](https://unsplash.com/license)) and Pexels
+([Pexels License](https://www.pexels.com/license/)); both permit free commercial and
+non-commercial use without attribution. Source URLs and any local grading are
+recorded here for traceability. Every file is a 1200×900 (4:3) JPEG.
 
-| Local file | Depicts (verified from Unsplash alt text) | Source URL |
+| Local file | Depicts (verified from source + pixel inspection) | Source / local treatment |
 |---|---|---|
-| `wallet.jpg` | Black leather wallet | https://images.unsplash.com/photo-1579014134953-1580d7f123f3 |
-| `keys.jpg` | Three silver keys | https://images.unsplash.com/photo-1575908539614-ff89490f4a78 |
-| `earbuds.jpg` | White wireless earbuds in charging case | https://images.unsplash.com/photo-1606841837239-c5a1a4a07af7 |
-| `electronics.jpg` | Black smartphone with charger cord connected | https://images.unsplash.com/photo-1557767382-97b28f5488e7 |
-| `bag.jpg` | Black and brown backpack on neutral textile | https://images.unsplash.com/photo-1622560481156-01fc7e1693e6 |
-| `scarf.jpg` | Red and black striped textile (scarf material) | https://images.unsplash.com/photo-1609803384069-19f3e5a70e75 |
-| `idcard.jpg` | Two blank cards, no personal data or legible text | https://images.unsplash.com/photo-1623305463957-df17547327cb |
-| `generic.jpg` | Pair of brown leather gloves on white background (neutral personal item) | https://images.unsplash.com/photo-1673294861057-4584f92b91d2 |
+| `wallet.jpg` | Brown leather wallet on a neutral surface | https://images.unsplash.com/photo-1579014134953-1580d7f123f3 — contrast and brightness lifted for legibility |
+| `keys.jpg` | Silver keys on a light surface | https://images.unsplash.com/photo-1575908539614-ff89490f4a78 — centre crop and contrast lifted |
+| `earbuds.jpg` | White wireless earbuds with a blue case | https://www.pexels.com/photo/8553999/ — cropped to 4:3; no text or logos |
+| `electronics.jpg` | White over-ear headphones on a soft neutral background | https://www.pexels.com/photo/210927/ — cropped to 4:3; no text or logos |
+| `bag.jpg` | Backpack on a dark neutral textile | https://images.unsplash.com/photo-1622560481156-01fc7e1693e6 — shadows lifted for legibility |
+| `scarf.jpg` | Warm knitted clothing fabric | https://www.pexels.com/photo/5618175/ — cropped to 4:3; no text or logos |
+| `idcard.jpg` | Two blank cards, no personal data or legible text | https://images.unsplash.com/photo-1623305463957-df17547327cb — centre crop; contrast lifted, OCR rechecked |
+| `generic.jpg` | Pair of brown leather gloves on a neutral background | https://images.unsplash.com/photo-1673294861057-4584f92b91d2 — contrast normalized |
 
 ## Selection rules
 
@@ -28,3 +28,4 @@ depend on a third-party host at runtime.
 - Deterministic mapping in `public/app.js` (`itemArt()`); no random selection.
 - Uploaded report photo (`item.photoUrl`) always wins over these fallbacks.
 - Every fallback is described in alt text as an illustrative category image.
+- Every local file was checked for valid JPEG encoding, non-blank pixel variance, and no OCR-readable text.
