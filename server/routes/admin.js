@@ -219,16 +219,17 @@ router.put('/settings', requireRole('admin'), async (req, res) => {
 
 // Email administration: show provider status without exposing keys.
 router.get('/email', requireRole('admin'), async (_req, res) => {
-  const configured = Boolean(cfg.email.apiKey && cfg.email.from);
+  const configured = Boolean(cfg.email.configured);
   res.json({
     configured,
     provider: configured ? cfg.email.provider : null,
     from: configured ? maskEmail(cfg.email.from) : null,
     fromName: configured ? cfg.email.fromName : null,
     devMode: cfg.email.devMode,
+    warning: cfg.email.warning || null,
     message: configured
       ? 'Email delivery is configured. Test delivery to your own address is available.'
-      : 'Email delivery is not configured. Guest claims cannot be verified.'
+      : cfg.email.warning || 'Email delivery is not configured. Guest claims cannot be verified.'
   });
 });
 
@@ -275,6 +276,8 @@ router.get('/health', requireRole('admin'), async (_req, res) => {
   // Email: check configuration only (do not send).
   if (cfg.email.configured) {
     checks.push({ name: 'Email', ok: true, message: 'Configured' });
+  } else if (cfg.email.warning) {
+    checks.push({ name: 'Email', ok: false, message: 'Not configured', warning: cfg.email.warning });
   } else {
     checks.push({ name: 'Email', ok: false, message: 'Not configured' });
   }

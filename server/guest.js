@@ -163,8 +163,12 @@ async function resendCode(access) {
   entry.count += 1;
   resends.set(access.token_hash, entry);
 
+  if (!cfg.email.configured && !cfg.email.devMode) {
+    throw new HttpError(503, 'Email service is not configured. A new verification code cannot be sent right now.');
+  }
+
   const code = codeFor();
-  let delivery = cfg.email.devMode ? 'dev' : 'not_configured';
+  let delivery = cfg.email.devMode ? 'dev' : 'email';
   let emailSent = false;
   if (cfg.email.configured) {
     const result = await sendVerificationCode(access.email, code);

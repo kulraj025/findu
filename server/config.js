@@ -28,13 +28,10 @@ if (isProd || onVercel) {
     'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set in production');
   assert(['brevo', 'resend'].includes(emailProvider),
     'EMAIL_PROVIDER must be brevo or resend');
-  // Email can be deferred for a public read/report preview. If either half of
-  // the provider config is present, require both so a broken setup is not
-  // silently treated as unconfigured. Guest claims stay refused while absent.
-  if (emailApiKey || process.env.EMAIL_FROM) {
-    assert(Boolean(emailApiKey && process.env.EMAIL_FROM),
-      `${emailApiKeyName} and EMAIL_FROM must be set together`);
-  }
+  // Email can be deferred for a public read/report preview. If only one half
+  // of the provider config is present, treat email as unconfigured, warn, and
+  // disable email-only features. Do not crash unrelated APIs. Guest claims stay refused while absent.
+
 }
 
 if (isProd) {
@@ -51,7 +48,12 @@ if (isProd) {
 
 const clientId = process.env.GOOGLE_CLIENT_ID || '';
 const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
-const emailConfigured = Boolean(emailApiKey && process.env.EMAIL_FROM);
+const emailFrom = process.env.EMAIL_FROM || '';
+const emailPartial = Boolean((emailApiKey && !emailFrom) || (!emailApiKey && emailFrom));
+const emailConfigured = Boolean(emailApiKey && emailFrom);
+const emailWarning = emailPartial
+  ? 'Email is partially configured. Set both the email API key and EMAIL_FROM, or remove both. Email features are disabled until configuration is complete.'
+  : null;
 const googleAllowedDomains = (process.env.GOOGLE_ALLOWED_DOMAINS || (isProd || onVercel ? '' : 'campus.edu,deu.ac.kr'))
   .split(',')
   .map((d) => d.trim().replace(/^@/, '').toLowerCase())
@@ -97,8 +99,9 @@ module.exports = {
     provider: emailProvider,
     devMode: process.env.EMAIL_DEV_MODE === 'true' && !isProd && !onVercel && !emailConfigured,
     apiKey: emailApiKey,
-    from: process.env.EMAIL_FROM || '',
-    fromName: process.env.EMAIL_FROM_NAME || 'FindU'
+    from: emailFrom,
+    fromName: process.env.EMAIL_FROM_NAME || 'FindU',
+    warning: emailWarning
   },
   storage: {
     driver: storageDriver,
