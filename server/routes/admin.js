@@ -16,7 +16,8 @@ const ROLES = ['student', 'staff', 'admin'];
 const SETTING_KEYS = [
   'desk_location', 'desk_hours', 'desk_contact', 'home_notice',
   'pickup_instructions', 'holding_period_days', 'retention_policy',
-  'allowed_domains', 'email_template', 'email_provider_status'
+  'allowed_domains', 'email_template', 'email_provider_status',
+  'handover_policy', 'reports_accepted', 'public_service_notice'
 ];
 const PLACEHOLDERS = {
   desk_location: '[CONFIRM] Desk location not supplied',
@@ -39,23 +40,50 @@ const SENSITIVE_SETTINGS = new Set([
 
 async function one() {
   const byStatus = await db.prepare('SELECT status, COUNT(*) AS n FROM items GROUP BY status').all();
-  const found = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'found'").get()).n);
-  const returned = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'found' AND status = 'Returned'").get()).n);
-  const avg = await db.prepare(
-    `SELECT AVG(EXTRACT(EPOCH FROM (h.handed_at - i.created_at)) / 86400.0) AS d
-     FROM handovers h JOIN claims c ON c.id = h.claim_id JOIN items i ON i.id = c.item_id`
-  ).get();
-  const returnedRate = found ? Math.round((returned / found) * 100) : 0;
-  const avgDays = avg.d === null || avg.d === undefined ? null : Math.round(Number(avg.d) * 10) / 10;
+  const totalActive = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE moderation_state = 'active'").get()).n || 0);
+  const totalHidden = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE moderation_state = 'hidden'").get()).n || 0);
+  const totalArchived = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE moderation_state = 'archived'").get()).n || 0);
+  const totalRemoved = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE moderation_state = 'removed'").get()).n || 0);
+  const openLost = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'lost' AND moderation_state = 'active'").get()).n || 0);
+  const openFound = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'found' AND moderation_state = 'active'").get()).n || 0);
+  const pendingClaims = Number((await db.prepare("SELECT COUNT(*) AS n FROM claims WHERE decision = 'pending'").get()).n || 0);
+  const pendingHandovers = Number((await db.prepare("SELECT COUNT(*) AS n FROM handovers h JOIN claims c ON c.id = h.claim_id WHERE c.decision = 'approved' AND h.staff_id IS NOT NULL").get()).n || 0);
+  const recentModeration = await db.prepare(
+    `SELECT a.action, a.target_id, a.detail, a.created_at, u.name AS actor_name, u.email AS actor_email
+     FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+     WHERE a.action LIKE 'item.%' OR a.action LIKE 'user.role%' OR a.action LIKE 'settings.update%'
+     ORDER BY a.created_at DESC LIMIT 5`
+  ).all();
+  const recentAdmin = await db.prepare(
+    `SELECT a.action, a.target_id, a.detail, a.created_at, u.name AS actor_name, u.email AS actor_email
+     FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+     WHERE a.action IN ('user.role', 'settings.update', 'items.archive', 'items.hide', 'items.remove', 'items.restore', 'items.unhide', 'bootstrap.admin')
+     ORDER BY a.created_at DESC LIMIT 5`
+  ).all();
   return {
     byStatus: Object.fromEntries(byStatus.map((r) => [r.status, Number(r.n)])),
-    foundItems: found,
-    returnedItems: returned,
-    foundReturnRate: returnedRate, // percent, proxy for BO-1
-    avgDaysToReturn: avgDays,
-    found,
-    returned,
-    avgHandoverDays: avgDays
+    totalActive,
+    totalHidden,
+    totalArchived,
+    totalRemoved,
+    openLost,
+    openFound,
+    pendingClaims,
+    pendingHandovers,
+    recentModeration: recentModeration.map((r) => ({
+      action: r.action,
+      targetId: r.target_id,
+      detail: r.detail,
+      createdAt: r.created_at,
+      actor: r.actor_name && r.actor_email ? `${r.actor_name} · ${r.actor_email}` : 'System'
+    })),
+    recentAdmin: recentAdmin.map((r) => ({
+      action: r.action,
+      targetId: r.target_id,
+      detail: r.detail,
+      createdAt: r.created_at,
+      actor: r.actor_name && r.actor_email ? `${r.actor_name} · ${r.actor_email}` : 'System'
+    }))
   };
 }
 
@@ -322,5 +350,304 @@ router.post('/reauth', requireRole('admin'), async (_req, res) => {
 function sha(s) {
   return crypto.createHash('sha256').update(String(s)).digest('hex');
 }
+
+// ── Item moderation ──────────────────────────────────────────────────────────
+
+// Ensure the moderation columns exist (idempotent, mirroring migration 003).
+async function ensureModerationColumns() {
+  await db.prepare(
+    'ALTER TABLE items ADD COLUMN IF NOT EXISTS moderation_state TEXT NOT NULL DEFAULT "active"'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE items ADD COLUMN IF NOT EXISTS moderation_reason TEXT'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE items ADD COLUMN IF NOT EXISTS moderated_by INTEGER REFERENCES users(id)'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE items ADD COLUMN IF NOT EXISTS moderated_at TIMESTAMPTZ'
+  ).run();
+}
+
+// Hide a report from public Browse (soft hide). Requires admin + reason.
+router.post(
+  '/items/:id/hide',
+  requireRole('admin'),
+  async (req, res) => {
+    await ensureModerationColumns();
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) throw new HttpError(400, 'Moderation reason is required.');
+    // Verify item exists.
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+    if (!item) throw new HttpError(404, 'Item not found');
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE items SET moderation_state = ?, moderation_reason = ?, moderated_by = ?, moderated_at = now() WHERE id = ?'
+      ).run('hidden', reason, req.user.id, id);
+      await recordAudit(req.user.id, 'item.hide', 'item', id, `reason: ${reason}`);
+    });
+    res.json({ ok: true, moderationState: 'hidden', itemId: id });
+  }
+);
+
+// Unhide a previously hidden report.
+router.post(
+  '/items/:id/unhide',
+  requireRole('admin'),
+  async (req, res) => {
+    await ensureModerationColumns();
+    const id = Number(req.params.id);
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+    if (!item) throw new HttpError(404, 'Item not found');
+    if (item.moderation_state !== 'hidden')
+      throw new HttpError(400, 'Item is not hidden.');
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE items SET moderation_state = ?, moderation_reason = NULL, moderated_by = NULL, moderated_at = NULL WHERE id = ?'
+      ).run('active', id);
+      await recordAudit(req.user.id, 'item.unhide', 'item', id, 'Item restored from hidden state');
+    });
+    res.json({ ok: true, moderationState: 'active', itemId: id });
+  }
+);
+
+// Archive a report.
+router.post(
+  '/items/:id/archive',
+  requireRole('admin'),
+  async (req, res) => {
+    await ensureModerationColumns();
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) throw new HttpError(400, 'Moderation reason is required.');
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+    if (!item) throw new HttpError(404, 'Item not found');
+    await db.transaction(async () => {
+      const prev = item.moderation_state;
+      await db.prepare(
+        'UPDATE items SET moderation_state = ?, moderation_reason = ?, moderated_by = ?, moderated_at = now() WHERE id = ?'
+      ).run('archived', reason, req.user.id, id);
+      await recordAudit(req.user.id, 'item.archive', 'item', id, `reason: ${reason}; previous state: ${prev}`);
+    });
+    res.json({ ok: true, moderationState: 'archived', itemId: id });
+  }
+);
+
+// Restore an archived report.
+router.post(
+  '/items/:id/restore',
+  requireRole('admin'),
+  async (req, res) => {
+    await ensureModerationColumns();
+    const id = Number(req.params.id);
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+    if (!item) throw new HttpError(404, 'Item not found');
+    if (item.moderation_state !== 'archived')
+      throw new HttpError(400, 'Item is not archived.');
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE items SET moderation_state = ?, moderation_reason = NULL, moderated_by = NULL, moderated_at = NULL WHERE id = ?'
+      ).run('active', id);
+      await recordAudit(req.user.id, 'item.restore', 'item', id, 'Item restored from archived state');
+    });
+    res.json({ ok: true, moderationState: 'active', itemId: id });
+  }
+);
+
+// Mark a report as removed (soft-delete). Reversible.
+router.post(
+  '/items/:id/remove',
+  requireRole('admin'),
+  async (req, res) => {
+    await ensureModerationColumns();
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) throw new HttpError(400, 'Moderation reason is required.');
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+    if (!item) throw new HttpError(404, 'Item not found');
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE items SET moderation_state = ?, moderation_reason = ?, moderated_by = ?, moderated_at = now() WHERE id = ?'
+      ).run('removed', reason, req.user.id, id);
+      await recordAudit(req.user.id, 'item.remove', 'item', id, `reason: ${reason}`);
+    });
+    res.json({ ok: true, moderationState: 'removed', itemId: id });
+  }
+);
+
+// List items in the admin moderation queue with filters and pagination.
+router.get(
+  '/items',
+  requireRole('admin'),
+  async (req, res) => {
+    await ensureModerationColumns();
+    const { type, status, moderationState, q, category, from, to, page = 1, pageSize = 20 } = req.query;
+    const pageNum = Math.max(1, Number(page));
+    const ps = Math.max(1, Math.min(100, Number(pageSize)));
+    const offset = (pageNum - 1) * ps;
+
+    const where = [];
+    const params = [];
+
+    // Type filter.
+    if (type && type !== 'all') { where.push('type = ?'); params.push(type); }
+
+    // Status filter (original item status).
+    if (status && status !== 'all') { where.push('status = ?'); params.push(status); }
+
+    // Moderation state filter.
+    if (moderationState && moderationState !== 'all') { where.push('moderation_state = ?'); params.push(moderationState); }
+
+    // Category filter.
+    if (category) { where.push('category = ?'); params.push(String(category)); }
+
+    // Search by title/location/category.
+    if (q) {
+      const qq = String(q);
+      where.push("(title LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')");
+      params.push(`%${qq}%`, `%${qq}%`, `%${qq}%`);
+    }
+
+    // Date range (event_date).
+    if (from) { where.push('event_date >= ?'); params.push(String(from)); }
+    if (to) { where.push('event_date <= ?'); params.push(String(to)); }
+
+    // Count total for pagination.
+    const countRow = await db.prepare(
+      `SELECT COUNT(*) AS n FROM items ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`
+    ).all(...params);
+    const total = Number(countRow[0]?.n || 0);
+
+    // Fetch page.
+    const rows = await db.prepare(
+      `SELECT * FROM items ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
+    ).all(...params, ps, offset);
+
+    res.json({ items: rows, total, page: pageNum, pageSize: ps });
+  }
+);
+
+// List handovers for admin management with filters and pagination.
+router.get(
+  '/handovers',
+  requireRole('admin'),
+  async (req, res) => {
+    const { status, q, from, to, page = 1, pageSize = 20 } = req.query;
+    const pageNum = Math.max(1, Number(page));
+    const ps = Math.max(1, Math.min(100, Number(pageSize)));
+    const offset = (pageNum - 1) * ps;
+
+    const where = [];
+    const params = [];
+
+    if (status && status !== 'all') { where.push('h.status = ?'); params.push(status); }
+
+    const qClean = clean(q, 60);
+    const escLike = (s) => '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    const qq = escLike(qClean);
+    if (qClean) {
+      where.push('(i.title LIKE ? OR i.category LIKE ? OR u.name LIKE ?)');
+      params.push(qq, qq, qq);
+    }
+
+    if (from) { where.push('h.requested_at >= ?'); params.push(String(from)); }
+    if (to) { where.push('h.requested_at <= ?'); params.push(String(to)); }
+
+    const countRow = await db.prepare(
+      `SELECT COUNT(*) AS n FROM handovers h JOIN claims c ON c.id = h.claim_id JOIN items i ON i.id = c.item_id JOIN users u ON u.id = h.staff_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`
+    ).all(...params);
+    const total = Number(countRow[0]?.n || 0);
+
+    const rows = await db.prepare(
+      `SELECT h.id, h.status, h.requested_at, h.approved_at, h.reversed_at,
+              h.decision_reason, h.reversal_reason,
+              c.id AS claim_id, i.id AS item_id, i.title AS item_title, i.type AS item_type,
+              u.id AS staff_id, u.name AS staff_name, u.email AS staff_email,
+              c.claimant_name, c.claimant_email
+       FROM handovers h
+       JOIN claims c ON c.id = h.claim_id
+       JOIN items i ON i.id = c.item_id
+       JOIN users u ON u.id = h.staff_id
+       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+       ORDER BY h.requested_at DESC, h.id DESC LIMIT ? OFFSET ?`
+    ).all(...params, ps, offset);
+
+    res.json({ handovers: rows, total, page: pageNum, pageSize: ps });
+  }
+);
+
+// Approve a pending handover (admin only).
+router.post(
+  '/handovers/:id/approve',
+  requireRole('admin'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    const handover = await db.prepare(
+      'SELECT h.*, c.item_id FROM handovers h JOIN claims c ON c.id = h.claim_id WHERE h.id = ?'
+    ).get(id);
+    if (!handover) throw new HttpError(404, 'Handover not found');
+    if (handover.status !== 'pending') throw new HttpError(400, 'Handover is not pending.');
+
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE handovers SET status = ?, approved_by = ?, approved_at = now(), decision_reason = ? WHERE id = ?'
+      ).run('approved', req.user.id, reason || 'Approved by admin', id);
+      await setStatus(handover.item_id, 'Returned');
+      await recordAudit(req.user.id, 'handover.approve', 'handover', id, `reason: ${reason || 'none'}`);
+    });
+    res.json({ ok: true, status: 'approved', handoverId: id });
+  }
+);
+
+// Reject a pending handover (admin only).
+router.post(
+  '/handovers/:id/reject',
+  requireRole('admin'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) throw new HttpError(400, 'Reason is required to reject a handover.');
+    const handover = await db.prepare(
+      'SELECT h.*, c.item_id FROM handovers h JOIN claims c ON c.id = h.claim_id WHERE h.id = ?'
+    ).get(id);
+    if (!handover) throw new HttpError(404, 'Handover not found');
+    if (handover.status !== 'pending') throw new HttpError(400, 'Handover is not pending.');
+
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE handovers SET status = ?, decision_reason = ? WHERE id = ?'
+      ).run('rejected', reason, id);
+      await recordAudit(req.user.id, 'handover.reject', 'handover', id, `reason: ${reason}`);
+    });
+    res.json({ ok: true, status: 'rejected', handoverId: id });
+  }
+);
+
+// Reverse a completed handover (admin only).
+router.post(
+  '/handovers/:id/reverse',
+  requireRole('admin'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) throw new HttpError(400, 'Reason is required to reverse a handover.');
+    const handover = await db.prepare(
+      'SELECT h.*, c.item_id FROM handovers h JOIN claims c ON c.id = h.claim_id WHERE h.id = ?'
+    ).get(id);
+    if (!handover) throw new HttpError(404, 'Handover not found');
+    if (handover.status !== 'approved') throw new HttpError(400, 'Only approved handovers can be reversed.');
+
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE handovers SET status = ?, reversed_by = ?, reversed_at = now(), reversal_reason = ? WHERE id = ?'
+      ).run('reversed', req.user.id, reason, id);
+      await setStatus(handover.item_id, 'Found');
+      await recordAudit(req.user.id, 'handover.reverse', 'handover', id, `reason: ${reason}`);
+    });
+    res.json({ ok: true, status: 'reversed', handoverId: id });
+  }
+);
 
 module.exports = router;

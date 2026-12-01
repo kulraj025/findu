@@ -113,7 +113,14 @@ async function verifiedReturnExists(itemId) {
 }
 
 async function publicItemVisible(row) {
-  return row.status === 'Lost' || row.status === 'Found' || await verifiedReturnExists(row.id);
+  // A report is publicly visible only when it is active AND not hidden/archived/removed
+  // AND meets the current public status rules.
+  if ((row.moderation_state || 'active') !== 'active') return false;
+  if (row.status === 'Lost' || row.status === 'Found') return true;
+  if (row.status === 'Returned') {
+    return await verifiedReturnExists(row.id);
+  }
+  return false;
 }
 
 // Shared filter builder for authenticated and public searches.
@@ -122,7 +129,10 @@ function itemFilters(query, viewer) {
   const params = [];
   // The public board is an active noticeboard only. Review, handover-pending,
   // returned and archived records belong to separate staff/verified-return views.
-  if (viewer === 'public') where.push("status IN ('Lost', 'Found')");
+  if (viewer === 'public') {
+    where.push("status IN ('Lost', 'Found')");
+    where.push("(moderation_state IS NULL OR moderation_state = 'active')");
+  }
   if (viewer && viewer.role === 'student') {
     where.push("(status != 'Archived' OR reporter_id = ?)");
     params.push(viewer.id);
@@ -219,9 +229,27 @@ async function archiveExpired(days = cfg.holdingDays) {
 const setStatus = (itemId, status) =>
   db.prepare("UPDATE items SET status = ?, updated_at = now() WHERE id = ?").run(status, itemId);
 
+async function applyModeration(itemId, state, reason, actorId) {
+  await db.prepare(
+    'UPDATE items SET moderation_state = ?, moderation_reason = ?, moderated_by = ?, moderated_at = now() WHERE id = ?'
+  ).run(state, reason, actorId, itemId);
+}
+
+async function clearModeration(itemId) {
+  await db.prepare(
+    'UPDATE items SET moderation_state = ?, moderation_reason = NULL, moderated_by = NULL, moderated_at = NULL WHERE id = ?'
+  ).run('active', itemId);
+}
+
+async function recordItemModeration(actorId, action, targetId, reason) {
+  await db.prepare(
+    'INSERT INTO audit_log (actor_id, action, target_type, target_id, detail, created_at) VALUES (?, ?, ?, ?, ?, now())'
+  ).run(actorId, action, 'item', targetId, reason);
+}
+
 module.exports = {
   notify, notifyGuest, notifyStaff, shapeItem, shapePublicItem,
   shapePublicReturn, listVerifiedReturns, verifiedReturnExists, publicItemVisible,
   itemFilters, listItems, matchReasons, findMatches, runMatching, notifyItemOwner,
-  archiveExpired, setStatus
+  archiveExpired, setStatus, applyModeration, clearModeration, recordItemModeration
 };

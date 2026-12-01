@@ -13,6 +13,11 @@ const router = express.Router();
 
 // Uploads are sensitive writes: fail closed if the rate-limit store is unavailable.
 router.post('/', rateLimit('api', undefined, { failClosed: true }), upload.single('photo'), async (req, res) => {
+  // Enforce posting control: if reports are paused, reject new submissions.
+  const paused = await db.prepare("SELECT value FROM settings WHERE key = 'reports_accepted'").get();
+  if (paused && paused.value === 'false') {
+    throw new HttpError(409, 'New report submissions are currently paused. Please try again later.');
+  }
   const values = validateItemInput(req.body);
   let photo = null;
   try {

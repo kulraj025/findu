@@ -13,6 +13,42 @@ async function notifyClaimant(claim, itemId, message) {
   else await notify(claim.claimant_id, itemId, message);
 }
 
+// Ensure the handover columns exist (idempotent, mirroring migration 003).
+async function ensureHandoverColumns() {
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT "approved"'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS requested_by INTEGER REFERENCES users(id)'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS requested_at TIMESTAMPTZ'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS approved_by INTEGER REFERENCES users(id)'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS decision_reason TEXT'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS reversed_by INTEGER REFERENCES users(id)'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ'
+  ).run();
+  await db.prepare(
+    'ALTER TABLE handovers ADD COLUMN IF NOT EXISTS reversal_reason TEXT'
+  ).run();
+  await db.prepare('UPDATE handovers SET status = \'approved\' WHERE status IS NULL').run();
+  await db.prepare('UPDATE handovers SET requested_by = staff_id WHERE requested_by IS NULL').run();
+  await db.prepare('UPDATE handovers SET requested_at = handed_at WHERE requested_at IS NULL').run();
+  await db.prepare('UPDATE handovers SET approved_by = staff_id WHERE approved_by IS NULL AND status = \'approved\'').run();
+  await db.prepare('UPDATE handovers SET approved_at = handed_at WHERE approved_at IS NULL AND status = \'approved\'').run();
+}
+
 // Student submits a claim with an answer to the verification question.
 router.post('/items/:id/claims', requireRole('student'), async (req, res) => {
   const itemId = Number(req.params.id);
@@ -159,21 +195,50 @@ router.post('/claims/:id/decision', requireRole('staff', 'admin'), async (req, r
 
 // BR-4: only staff record a handover, and only after approval.
 router.post('/claims/:id/handover', requireRole('staff', 'admin'), async (req, res) => {
+  await ensureHandoverColumns();
+  // Enforce admin approval policy: staff can finalize only if admin enables staff_can_finalize.
+  // When no policy is set, staff can finalize (backward compatible).
+  const policy = await db.prepare("SELECT value FROM settings WHERE key = 'handover_policy'").get();
+  const adminApprovalRequired = policy && policy.value === 'admin_approval_required';
+  const staffCanFinalize = policy && policy.value === 'staff_can_finalize';
+
+  // Determine handover status based on policy and user role.
+  let handoverStatus = 'pending';
+  if (!adminApprovalRequired || (staffCanFinalize && req.user.role !== 'student')) {
+    handoverStatus = 'approved';
+  }
+
   await db.transaction(async () => {
     const claim = await db.prepare('SELECT * FROM claims WHERE id = ?').get(Number(req.params.id));
     if (!claim || !await claimVisible(claim)) throw new HttpError(404, 'Claim not found');
     if (claim.decision !== 'approved') throw new HttpError(409, 'Only approved claims can be handed over');
-    if (await db.prepare('SELECT 1 FROM handovers WHERE claim_id = ?').get(claim.id)) {
+    if (await db.prepare('SELECT 1 FROM handovers WHERE claim_id = ? AND status <> \'reversed\'').get(claim.id)) {
       throw new HttpError(409, 'Handover already recorded');
     }
     const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(claim.item_id);
-    await db.prepare('INSERT INTO handovers (claim_id, staff_id) VALUES (?, ?)').run(claim.id, req.user.id);
-    await setStatus(item.id, 'Returned');
-    await notifyClaimant(claim, item.id, `Handover recorded for "${item.title}". Case closed.`);
-    await notifyItemOwner(item, `The item you posted ("${item.title}") was returned to its owner. Thank you!`);
-    await recordAudit(req.user.id, 'claim.handover', 'claim', claim.id, `Handover recorded for "${item.title}"`);
+    await db.prepare(
+      'INSERT INTO handovers (claim_id, staff_id, status, requested_by, requested_at, approved_by, approved_at) VALUES (?, ?, ?, ?, now(), NULL, NULL)'
+    ).run(claim.id, req.user.id, handoverStatus, req.user.id);
+
+    // Only mark item as Returned when handover is approved.
+    if (handoverStatus === 'approved') {
+      await setStatus(item.id, 'Returned');
+      await db.prepare(
+        'UPDATE handovers SET approved_by = ?, approved_at = now() WHERE claim_id = ? AND status = \'approved\''
+      ).run(req.user.id, claim.id);
+    }
+
+    if (handoverStatus === 'pending') {
+      await notifyClaimant(claim, item.id, `Handover request submitted for "${item.title}". Pending admin approval.`);
+      await notifyItemOwner(item, `A handover request has been submitted for your item ("${item.title}"). Pending admin approval.`);
+      await recordAudit(req.user.id, 'handover.request', 'claim', claim.id, `Handover requested for "${item.title}"`);
+    } else {
+      await notifyClaimant(claim, item.id, `Handover recorded for "${item.title}". Case closed.`);
+      await notifyItemOwner(item, `The item you posted ("${item.title}") was returned to its owner. Thank you!`);
+      await recordAudit(req.user.id, 'claim.handover', 'claim', claim.id, `Handover recorded for "${item.title}"`);
+    }
   });
-  res.json({ ok: true });
+  res.json({ ok: true, handoverStatus });
 });
 
 module.exports = router;

@@ -687,6 +687,10 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 .chip-returned { --chip-bg: var(--danger-tint); --chip-fg: var(--danger-ink); --chip-border: transparent; }
 .chip-neutral, .chip-demo { --chip-bg: transparent; --chip-fg: var(--muted); }
 .chip-art { --chip-bg: rgba(255,255,255,.88); --chip-fg: var(--secondary); --chip-border: var(--border); font-size: 12px; }
+.chip-active { --chip-bg: var(--success-tint); --chip-fg: var(--success-ink); --chip-border: transparent; }
+.chip-hidden { --chip-bg: var(--surface-subtle); --chip-fg: var(--muted); --chip-border: transparent; }
+.chip-archived { --chip-bg: var(--amber-tint); --chip-fg: var(--amber-ink); --chip-border: transparent; }
+.chip-removed { --chip-bg: var(--danger-tint); --chip-fg: var(--danger-ink); --chip-border: transparent; }
 .status-chip { display: inline-flex; align-items: center; }
 
 .item-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; }

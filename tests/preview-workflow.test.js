@@ -110,6 +110,10 @@ test('Full workflow: guest report -> verify -> claim -> staff decision -> handov
   assert.equal(dupClaim.status, 409, 'duplicate pending claim should be rejected');
 
   // ── 6. Staff records handover ──
+  // Set handover policy to allow staff to finalize (for this test scenario).
+  await api('PUT', '/api/admin/settings', {
+    token: admin, body: { handover_policy: 'staff_can_finalize' }
+  });
   const handed = await api('POST', `/api/claims/${claimed.data.claim.id}/handover`, {
     token: staff, body: {}
   });
