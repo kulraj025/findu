@@ -2123,7 +2123,6 @@
     const panel = (id, title, body) => `<section class="desk-panel" id="desk-${id}" role="tabpanel"${id === tab ? '' : ' hidden'}>
       ${sectionHead('Control Desk', title, '')}${body}</section>`;
 
-    const all = claims.length ? claims : [];
     const filters = [['pending', 'Under review'], ['approved', 'Approved'], ['rejected', 'Not approved'], ['all', 'All']];
     const filteredClaims = state.deskClaimFilter === 'all'
       ? all
@@ -2173,9 +2172,9 @@
               return `<tr>
                 <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
                 <td>
-                  ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''
-                  ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''
-                  ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''
+                  ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
+                  ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
+                  ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''}
                   ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''}
                   ${ms !== 'active' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
                 </td>`;
@@ -2270,7 +2269,6 @@
       : '<p class="fine-print">Nothing in this queue.</p>';
 
     const reviewAttention = attentionQueue(pendingClaims, (c) => `<button type="button" class="secondary" data-act="desk-tab" data-tab="claims" data-filter="pending" data-claim-id="${c.id}">Review proof</button>`);
-    const awaiting = approvedClaims.filter((c) => !c.handedOver);
     const completedHandovers = approvedClaims.filter((c) => c.handedOver);
     const handoverAttention = attentionQueue(awaiting, (c) => `<button type="button" class="secondary" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">Record handover</button>`);
 
@@ -2420,10 +2418,10 @@
             return `<tr>
               <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
               <td>
-                ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''
-                ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''
-                ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''
-                ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''
+                ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
+                ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
+                ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''}
+                ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''}
                 ${ms !== 'active' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
               </td>`;
           }).join('')}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-bzFImTzsOytY+9fmd/JaJ3Pqb5WXjpjfuaVh+H71eV4='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-cKS0S6/E7+OXUCfbcYa/EwNlKq27hNVA+tmgnzD5QZ8='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
   <meta name="theme-color" content="#F7F5F0">
   <meta name="description" content="FindU — campus lost-and-found noticeboard with private proof review. Guest browsing and reporting need no account.">
   <title>FindU: Lost on Campus, Found with FindU</title>
@@ -4640,7 +4640,6 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     const panel = (id, title, body) => `<section class="desk-panel" id="desk-${id}" role="tabpanel"${id === tab ? '' : ' hidden'}>
       ${sectionHead('Control Desk', title, '')}${body}</section>`;
 
-    const all = claims.length ? claims : [];
     const filters = [['pending', 'Under review'], ['approved', 'Approved'], ['rejected', 'Not approved'], ['all', 'All']];
     const filteredClaims = state.deskClaimFilter === 'all'
       ? all
@@ -4690,9 +4689,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
               return `<tr>
                 <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
                 <td>
-                  ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''
-                  ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''
-                  ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''
+                  ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
+                  ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
+                  ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''}
                   ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''}
                   ${ms !== 'active' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
                 </td>`;
@@ -4787,7 +4786,6 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       : '<p class="fine-print">Nothing in this queue.</p>';
 
     const reviewAttention = attentionQueue(pendingClaims, (c) => `<button type="button" class="secondary" data-act="desk-tab" data-tab="claims" data-filter="pending" data-claim-id="${c.id}">Review proof</button>`);
-    const awaiting = approvedClaims.filter((c) => !c.handedOver);
     const completedHandovers = approvedClaims.filter((c) => c.handedOver);
     const handoverAttention = attentionQueue(awaiting, (c) => `<button type="button" class="secondary" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">Record handover</button>`);
 
@@ -4937,10 +4935,10 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
             return `<tr>
               <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
               <td>
-                ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''
-                ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''
-                ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''
-                ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''
+                ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
+                ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
+                ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''}
+                ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''}
                 ${ms !== 'active' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
               </td>`;
           }).join('')}
