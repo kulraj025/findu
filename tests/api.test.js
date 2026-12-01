@@ -614,3 +614,81 @@ test('bootstrap unavailable after first admin exists', async () => {
   });
   assert.equal(r.status, 410, 'Expected 410 - bootstrap closed after admin created');
 });
+
+test('bootstrap persistence: sign-out/sign-in retains admin', async () => {
+  await ensureNoAdmins();
+  // Create allowlisted user as if from Google OAuth
+  await db.run(
+    'INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET role = ?',
+    'myadmin@gmail.com', 'Test Admin', 'student', 'google:test-admin', 'student'
+  );
+  const user1 = await db.prepare('SELECT * FROM users WHERE email = ?').get('myadmin@gmail.com');
+  const jwt = require('jsonwebtoken');
+  const cfg = require('../server/config');
+  const tok1 = jwt.sign(
+    { sub: user1.id, ver: user1.session_version || 0, jti: 'test-jti', am: 'google' },
+    cfg.jwtSecret,
+    { expiresIn: '8h' }
+  );
+  // Bootstrap as admin
+  process.env.FIRST_ADMIN_EMAILS = 'myadmin@gmail.com';
+  const r1 = await api('POST', '/api/auth/bootstrap/admin', {
+    token: tok1, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.ok(r1.status === 200, 'First allowlisted email should bootstrap successfully');
+  assert.ok(r1.data.ok, 'Expected ok=true');
+  assert.ok(r1.data.user.role === 'admin', 'Expected user role to be admin');
+  const adminUser = await db.prepare('SELECT * FROM users WHERE email = ?').get('myadmin@gmail.com');
+  assert.ok(adminUser, 'Admin user should exist in DB');
+  assert.strictEqual(adminUser.role, 'admin');
+  // 3️⃣ Sign‑out (discard token) and simulate new sign‑in with same Google identity
+  const tok2 = jwt.sign(
+    { sub: user1.id, ver: user1.session_version || 0, jti: 'test-jti', am: 'google' },
+    cfg.jwtSecret,
+    { expiresIn: '8h' }
+  );
+  // Since admin already exists, bootstrap should get 410
+  const r2 = await api('POST', '/api/auth/bootstrap/admin', {
+    token: tok2, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.equal(r2.status, 410, 'Bootstrap closed after admin created');
+  // 4️⃣ Verify /api/auth/me still returns admin
+  const me = await api('GET', '/api/auth/me', { token: tok1 });
+  assert.equal(me.data.user.role, 'admin', 'Role must remain admin after re‑sign‑in');
+  assert.equal(me.data.user.email, 'myadmin@gmail.com', 'Email preserved');
+});
+
+test('non‑allowlisted personal email can sign in as ordinary user but cannot bootstrap/admin', async () => {
+  await ensureNoAdmins();
+  // A non‑allowlisted Google email should be able to sign in as ordinary user
+  const tok = await loginAsGoogle('stranger@gmail.com');
+  const me = await api('GET', '/api/auth/me', { token: tok });
+  assert.equal(me.data.user.role, 'student', 'Non‑allowlisted email signs in as ordinary user');
+  assert.equal(me.data.user.email, 'stranger@gmail.com', 'Email preserved');
+  // That user cannot bootstrap or reach admin
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token: tok, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.equal(r.status, 403, 'Non‑allowlisted email cannot bootstrap');
+  assert.match(r.data.error, /not authorized/);
+});
+
+test('second Google account must not inherit admin', async () => {
+  await ensureNoAdmins();
+  // Create a second Google user (not in allowlist)
+  await db.run(
+    'INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET role = ?',
+    'other@gmail.com', 'Other', 'student', 'google:test-other', 'student'
+  );
+  const otherTok = await loginAsGoogle('other@gmail.com');
+  // The allowlisted email is set to the first admin email
+  process.env.FIRST_ADMIN_EMAILS = 'myadmin@gmail.com';
+  // Try to bootstrap with the other Google account
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token: otherTok, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.equal(r.status, 403, 'Second Google account cannot bootstrap');
+  // Verify that the other user remains student
+  const me = await api('GET', '/api/auth/me', { token: otherTok });
+  assert.equal(me.data.user.role, 'student', 'Second account stays student');
+');
