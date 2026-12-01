@@ -105,7 +105,7 @@ app.get('/guest/:token', (req, res, next) => {
 });
 
 // SPA routes for desk/admin panels. Vercel catch-all handles these in production.
-app.get(['/admin', '/desk'], (_req, res) => {
+app.get(['/admin', '/desk', '/staff', '/login', '/browse', '/items', '/search', '/help', '/privacy', '/report/lost', '/report/found'], (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });

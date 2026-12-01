@@ -102,6 +102,41 @@
     state.view = 'guest';
   }
 
+  // Central route parser: converts the current browser URL into the app view name.
+  function viewFromLocation() {
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+
+    if (path === '/login') return 'login';
+    if (path === '/admin') return 'admin';
+    if (path === '/desk' || path === '/staff') return 'desk';
+    if (path === '/browse' || path === '/items' || path === '/search') return 'search';
+    if (path === '/help') return 'help';
+    if (path === '/privacy') return 'privacy';
+    if (path === '/report/lost') {
+      state.reportType = 'lost';
+      return 'report';
+    }
+    if (path === '/report/found') {
+      state.reportType = 'found';
+      return 'report';
+    }
+    return 'home';
+  }
+
+  // Convert a view name (and options) into a browser URL path for history.pushState.
+  function viewToPath(view, opts) {
+    const o = opts || {};
+    if (view === 'login') return '/login';
+    if (view === 'admin') return '/admin';
+    if (view === 'desk') return '/desk';
+    if (view === 'search') return '/browse';
+    if (view === 'report') return `/report/${o.type || state.reportType || 'lost'}`;
+    if (view === 'help') return '/help';
+    if (view === 'privacy') return '/privacy';
+    if (view === 'home') return '/';
+    return null;
+  }
+
   // ---------- small helpers
 
   function reduceMotion() {
@@ -882,6 +917,10 @@
       state.guest = null;
       state.guestError = null;
       state.guestRevoked = false;
+    }
+    const path = viewToPath(view, opts);
+    if (path && window.history && window.history.pushState) {
+      window.history.pushState({}, '', path);
     }
     render();
   }
@@ -3811,6 +3850,12 @@
       state.user = meResult ? meResult.user : null;
 
       if (googleReturn && state.user) toast(`Signed in as ${state.user.name}.`, 'success');
+
+      // Initialize view from the current URL path so direct navigation works.
+      if (!state.guestToken) {
+        state.view = viewFromLocation();
+      }
+
       await render();
     } catch (err) {
       startupFailure(err);
@@ -3824,6 +3869,13 @@
     e.preventDefault();
     main.innerHTML = '<section class="panel" role="status"><h1>Loading FindU…</h1></section>';
     start();
+  });
+
+  // Handle browser back/forward navigation by re-parsing the URL.
+  window.addEventListener('popstate', () => {
+    if (state.guestToken) return;
+    state.view = viewFromLocation();
+    render();
   });
 
   start();
