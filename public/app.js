@@ -599,12 +599,13 @@
 
   function drawNav() {
     const signedIn = Boolean(state.user);
+  const __isAdmin = (state.user && state.user.role === "admin");
     const links = signedIn
       ? [
         { view: 'search', label: 'Browse' },
         { view: 'reports', label: 'My report' },
         ...(isStaff() ? [{ view: 'desk', label: 'Staff desk' }] : []),
-        ...(isAdmin() ? [{ view: 'admin', label: 'Admin panel' }] : []),
+        ...(__isAdmin ? [{ view: 'admin', label: 'Admin panel' }] : []),
         ...(state.bootstrapAvailable ? [{ act: 'bootstrap', label: 'Bootstrap' }] : []),
         { view: 'help', label: 'Help' }
       ]
@@ -1908,6 +1909,7 @@
     }
 
     const signedIn = Boolean(state.user);
+  const __isAdmin = (state.user && state.user.role === "admin");
     const google = state.providers.google;
 
     return `<section class="auth-center">
@@ -3353,13 +3355,22 @@
 
   function startupFailure(err) {
     const detail = err && err.message ? String(err.message) : '';
-    main.innerHTML = `<section class="panel startup-error" role="alert">
+    // Show error as a banner while preserving existing main content
+    const errorBanner = document.createElement('section');
+    errorBanner.className = 'panel startup-error';
+    errorBanner.role = 'alert';
+    errorBanner.innerHTML = `
       ${crumbs(['FindU', 'Unable to start'])}
       <h1>FindU could not load</h1>
       <p>We could not reach the service. Your reports are safe; please try again.</p>
       ${detail ? `<p class="fine-print">${esc(detail)}</p>` : ''}
       <button type="button" data-act="retry-startup">Try again</button>
-    </section>`;
+    `;
+    // Insert error banner AFTER the existing main content, NOT replacing it
+    const main = document.querySelector('main');
+    if (main && !main.querySelector('.startup-error')) {
+      main.parentNode.insertBefore(errorBanner, main.nextSibling);
+    }
   }
 
   async function start() {
