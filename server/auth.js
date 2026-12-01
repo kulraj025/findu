@@ -18,11 +18,13 @@ const STATE_COOKIE = 'findu_oauth_state';
 const EIGHT_HOURS_MS = 8 * 3600 * 1000;
 const baseCookie = {
   httpOnly: true,
-  sameSite: 'lax',
   secure: cfg.isProd || cfg.onVercel,
   path: '/',
   ...(cfg.cookieDomain ? { domain: cfg.cookieDomain } : {})
 };
+// sameSite is set per-request via cookie options below,
+// to avoid SameSite=None without Secure in development.
+const cookieSameSite = cfg.isProd || cfg.onVercel ? 'none' : 'lax';
 
 function hostnameOf(value) {
   if (!value) return '';
@@ -80,7 +82,7 @@ function signSession(res, user, method = 'mock') {
     cfg.jwtSecret,
     { expiresIn: '8h' }
   );
-  res.cookie(SESSION_COOKIE, token, { ...baseCookie, maxAge: EIGHT_HOURS_MS });
+  res.cookie(SESSION_COOKIE, token, { ...baseCookie, sameSite: cookieSameSite, maxAge: EIGHT_HOURS_MS });
   return token; // Returned for API clients/tests; the browser relies on the cookie.
 }
 
@@ -159,7 +161,7 @@ router.get('/providers', (req, res) => {
 router.get('/google', (req, res) => {
   if (!googleEnabled(req)) throw new HttpError(503, 'Google sign-in is not available on this hostname.');
   const state = crypto.randomBytes(24).toString('hex');
-  res.cookie(STATE_COOKIE, state, { ...baseCookie, maxAge: 10 * 60 * 1000 });
+  res.cookie(STATE_COOKIE, state, { ...baseCookie, sameSite: cookieSameSite, maxAge: 10 * 60 * 1000 });
   const url = oauth.generateAuthUrl({
     access_type: 'online',
     scope: ['openid', 'email', 'profile'],
@@ -175,7 +177,7 @@ router.get('/google/callback', async (req, res, next) => {
     if (!googleEnabled(req)) throw new HttpError(503, 'Google sign-in is not available on this hostname.');
     const expected = req.cookies && req.cookies[STATE_COOKIE];
     const received = clean(req.query.state, 100);
-    res.clearCookie(STATE_COOKIE, { path: '/', ...(cfg.cookieDomain ? { domain: cfg.cookieDomain } : {}) });
+    res.clearCookie(STATE_COOKIE, { path: '/', sameSite: cookieSameSite, ...(cfg.cookieDomain ? { domain: cfg.cookieDomain } : {}) });
     if (!expected || !received || expected !== received) {
       throw new HttpError(400, 'Google sign-in check failed. Please try again.');
     }
@@ -230,7 +232,7 @@ router.get('/google/callback', async (req, res, next) => {
 router.post('/logout', async (req, res) => {
   const user = await currentUser(req);
   if (user) await db.prepare('UPDATE users SET session_version = session_version + 1 WHERE id = ?').run(user.id);
-  res.clearCookie(SESSION_COOKIE, { path: '/', ...(cfg.cookieDomain ? { domain: cfg.cookieDomain } : {}) });
+  res.clearCookie(SESSION_COOKIE, { path: '/', sameSite: cookieSameSite, ...(cfg.cookieDomain ? { domain: cfg.cookieDomain } : {}) });
   res.json({ ok: true });
 });
 
