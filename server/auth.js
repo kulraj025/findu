@@ -195,7 +195,18 @@ router.get('/google/callback', async (req, res, next) => {
     const domain = email.split('@')[1];
     const allowed = cfg.google.allowedDomains.map((d) => d.replace(/^@/, '').toLowerCase());
     const allowAny = cfg.google.allowAnyDomain && !publicRequest(req);
-    if (!allowAny && !allowed.includes(domain)) {
+
+    // Allow exact FIRST_ADMIN_EMAILS entries even if domain not in allowedDomains.
+    // This enables first-admin bootstrap with verified personal Google emails.
+    // The email must be verified by Google (already checked above).
+    const adminEmails = (process.env.FIRST_ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    const isAdminEmail = adminEmails.includes(email);
+    if (isAdminEmail) {
+      // Allow this specific email to proceed; bootstrap flow will validate ownership.
+    } else if (!allowAny && !allowed.includes(domain)) {
       throw new HttpError(403, `Please sign in with a ${cfg.google.allowedDomain} account.`);
     }
 
