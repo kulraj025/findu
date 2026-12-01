@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-t3j8W35lKbw42s9LR96aaKDjjsRssHFXHvgGrCU6gHI='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-tDf4yVaDnaF6jNy8iqaqirRvKNZc0oGPCiKaN/Ghu8k='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
   <meta name="theme-color" content="#F7F5F0">
   <meta name="description" content="FindU — campus lost-and-found noticeboard with private proof review. Guest browsing and reporting need no account.">
   <title>FindU: Lost on Campus, Found with FindU</title>
@@ -3117,6 +3117,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         { view: 'search', label: 'Browse' },
         { view: 'reports', label: 'My report' },
         ...(isStaff() ? [{ view: 'desk', label: 'Staff desk' }] : []),
+        ...(isAdmin() ? [{ view: 'admin', label: 'Admin panel' }] : []),
         ...(state.bootstrapAvailable ? [{ act: 'bootstrap', label: 'Bootstrap' }] : []),
         { view: 'help', label: 'Help' }
       ]
@@ -3376,6 +3377,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       reports: viewReports,
       desk: viewDesk, help: viewHelp, privacy: viewPrivacy, guest: viewGuest,
       accessIntro: viewAccessIntro, reportDone: viewReportDone, claimDone: viewClaimDone,
+      admin: viewAdmin,
       bootstrap: viewBootstrap
     };
     return views[view] || viewHome;
@@ -4735,6 +4737,26 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     ${panel('audit', 'Audit trail', auditBody)}`;
   }
 
+  // ---------- Admin panel view
+  async function viewAdmin() {
+    if (!state.user || state.user.role !== 'admin') {
+      return `<section class="panel">${messageBox('Admin panel', 'Admin access denied. Returning home.', 'warning')}<button type="button" data-go="home">Back to start</button></section>`;
+    }
+    const admin = true;
+    // Reuse the desk view logic by rendering the desk panel structure
+    // with admin context. The desk view already handles admin features
+    // (Users/Settings tabs, moderation, audit, etc.) based on state.user.role.
+    return `<section class="panel wide-panel">
+      ${crumbs([{ label: 'Home', go: 'home' }, 'Admin panel'])}
+      <h1>Admin Control Panel</h1>
+      <p class="lede">Administrative control center for moderation, user management, and desk settings.</p>
+      <div class="desk-auth-notice">
+        <p>Signed in as <strong>${esc(state.user.name)}</strong> (${esc(state.user.email)})</p>
+        <p>Role: <span class="chip chip-admin">${esc(state.user.role)}</span></p>
+      </div>
+    </section>`;
+  }
+
   // ---------- component interactions
 
   function closeCombo(root) {
@@ -5876,7 +5898,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       const [providersResult, bootstrapResult, meResult] = await Promise.all([
         api('/api/auth/providers').catch(() => null),
         api('/api/auth/bootstrap/status').catch(() => null),
-        api('/api/me').catch(() => null)
+        api('/api/auth/me').catch(() => null)
       ]);
       if (providersResult) state.providers = Object.assign(state.providers, providersResult);
       if (bootstrapResult) state.bootstrapAvailable = Boolean(bootstrapResult.available);

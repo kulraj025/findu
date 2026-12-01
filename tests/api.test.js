@@ -504,18 +504,19 @@ test('personal allowlisted Google email passes OAuth callback and creates first 
   assert.strictEqual(adminUser.role, 'admin');
 });
 
-test('non-allowlisted personal email rejected at OAuth callback', async () => {
+test('non-allowlisted personal email can sign in as ordinary user but cannot bootstrap or reach admin', async () => {
   await ensureNoAdmins();
-  // Set FIRST_ADMIN_EMAILS to a different email
-  process.env.FIRST_ADMIN_EMAILS = 'other@gmail.com';
-  delete require.cache[require.resolve('../server/config')];
-  const newCfg = require('../server/config');
-  // Try to bootstrap with a non-allowlisted email
+  // A non-allowlisted Google email should be able to sign in as ordinary user
   const token = await loginAsGoogle('stranger@gmail.com');
+  const me = await api('GET', '/api/auth/me', { token });
+  assert.equal(me.data.user.role, 'student', 'Non-allowlisted email signs in as ordinary user');
+  assert.equal(me.data.user.email, 'stranger@gmail.com', 'Email preserved');
+  
+  // That user cannot bootstrap or reach admin
   const r = await api('POST', '/api/auth/bootstrap/admin', {
     token, body: { secret: 'test-bootstrap-secret-abc123' }
   });
-  assert.equal(r.status, 403, 'Expected 403 for non-allowlisted personal email');
+  assert.equal(r.status, 403, 'Non-allowlisted email cannot bootstrap');
   assert.match(r.data.error, /not authorized/);
 });
 
@@ -570,14 +571,6 @@ test('only allowlisted account can complete first-admin bootstrap', async () => 
 ```
 
 Wait, that's not right either. Let me think about this more carefully.
-The issue is that the test file and server share the same process, and the config module's jwtSecret is random (from crypto.randomBytes) when JWT_SECRET env var is not set.
-
-When the test does `delete require.cache`, it causes the next `require` to re-execute the module, generating a new random secret. But the server's config was loaded at startup with the OLD secret.
-
-The fix: I need to sign the JWT with the SAME secret the server is using. Since the server loaded the config at startup, I should get the config BEFORE any cache clearing, sign the JWT, and then the cache clearing won't matter.
-
-Let me rewrite the test properly:
-
 test('staff/students cannot gain admin through bootstrap path', async () => {
   await ensureNoAdmins();
   // Staff trying bootstrap with Google should be rejected

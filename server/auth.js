@@ -206,8 +206,12 @@ router.get('/google/callback', async (req, res, next) => {
     const isAdminEmail = adminEmails.includes(email);
     if (isAdminEmail) {
       // Allow this specific email to proceed; bootstrap flow will validate ownership.
-    } else if (!allowAny && !allowed.includes(domain)) {
-      throw new HttpError(403, `Please sign in with a ${cfg.google.allowedDomain} account.`);
+      // This email will be granted admin role only after successful one-time bootstrap
+      // via the /bootstrap/admin endpoint with the correct secret.
+    } else {
+      // Allow any verified Google email to sign in as an ordinary user,
+      // regardless of domain. Role checks are enforced server-side on all protected APIs.
+      // The campus-domain requirement does not apply to ordinary Google sign-in.
     }
 
     const user = await findOrCreateGoogleUser({

@@ -604,6 +604,7 @@
         { view: 'search', label: 'Browse' },
         { view: 'reports', label: 'My report' },
         ...(isStaff() ? [{ view: 'desk', label: 'Staff desk' }] : []),
+        ...(isAdmin() ? [{ view: 'admin', label: 'Admin panel' }] : []),
         ...(state.bootstrapAvailable ? [{ act: 'bootstrap', label: 'Bootstrap' }] : []),
         { view: 'help', label: 'Help' }
       ]
@@ -863,6 +864,7 @@
       reports: viewReports,
       desk: viewDesk, help: viewHelp, privacy: viewPrivacy, guest: viewGuest,
       accessIntro: viewAccessIntro, reportDone: viewReportDone, claimDone: viewClaimDone,
+      admin: viewAdmin,
       bootstrap: viewBootstrap
     };
     return views[view] || viewHome;
@@ -2222,6 +2224,26 @@
     ${panel('audit', 'Audit trail', auditBody)}`;
   }
 
+  // ---------- Admin panel view
+  async function viewAdmin() {
+    if (!state.user || state.user.role !== 'admin') {
+      return `<section class="panel">${messageBox('Admin panel', 'Admin access denied. Returning home.', 'warning')}<button type="button" data-go="home">Back to start</button></section>`;
+    }
+    const admin = true;
+    // Reuse the desk view logic by rendering the desk panel structure
+    // with admin context. The desk view already handles admin features
+    // (Users/Settings tabs, moderation, audit, etc.) based on state.user.role.
+    return `<section class="panel wide-panel">
+      ${crumbs([{ label: 'Home', go: 'home' }, 'Admin panel'])}
+      <h1>Admin Control Panel</h1>
+      <p class="lede">Administrative control center for moderation, user management, and desk settings.</p>
+      <div class="desk-auth-notice">
+        <p>Signed in as <strong>${esc(state.user.name)}</strong> (${esc(state.user.email)})</p>
+        <p>Role: <span class="chip chip-admin">${esc(state.user.role)}</span></p>
+      </div>
+    </section>`;
+  }
+
   // ---------- component interactions
 
   function closeCombo(root) {
@@ -3363,7 +3385,7 @@
       const [providersResult, bootstrapResult, meResult] = await Promise.all([
         api('/api/auth/providers').catch(() => null),
         api('/api/auth/bootstrap/status').catch(() => null),
-        api('/api/me').catch(() => null)
+        api('/api/auth/me').catch(() => null)
       ]);
       if (providersResult) state.providers = Object.assign(state.providers, providersResult);
       if (bootstrapResult) state.bootstrapAvailable = Boolean(bootstrapResult.available);

@@ -104,6 +104,12 @@ app.get('/guest/:token', (req, res, next) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
+// SPA routes for desk/admin panels. Vercel catch-all handles these in production.
+app.get(['/admin', '/desk'], (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+
 // Local development only. Vercel serves public/ directly and never reaches this.
 if (!cfg.onVercel && process.env.NODE_ENV !== 'production') {
   app.use(express.static(path.join(__dirname, '..', 'public'), {
