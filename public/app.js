@@ -93,6 +93,7 @@
     deskManageSection: 'claims',
     adminClaimFilter: 'all',
     adminItemFilter: 'all',
+    adminHandoverFilter: 'all',
     adminLinkFilter: 'all',
     adminAuditFilter: '',
     selectedClaimId: null,
@@ -2132,8 +2133,7 @@
     const tabBar = `<div class="desk-tabs" role="tablist" aria-label="Control Desk sections">
       ${tabs.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === tab}" data-act="desk-tab" data-tab="${id}">${esc(label)}</button>`).join('')}
     </div>`;
-    const panel = (id, title, body) => `<section class="desk-panel" id="desk-${id}" role="tabpanel"${id === tab ? '' : ' hidden'}>
-      ${sectionHead('Control Desk', title, '')}${body}</section>`;
+    const panel = (id, _title, body) => `<section class="desk-panel" id="desk-${id}" role="tabpanel"${id === tab ? '' : ' hidden'}>${body}</section>`;
 
     const filters = [['pending', 'Under review'], ['approved', 'Approved'], ['rejected', 'Not approved'], ['all', 'All']];
     const filteredClaims = state.deskClaimFilter === 'all'
@@ -2371,13 +2371,11 @@
       ...(admin ? { users: panel('users', 'Users & Roles', usersBody), settings: panel('settings', 'Settings', settingsBody) } : {}),
       audit: panel('audit', 'Audit', auditBody)
     };
-    return `<section class="panel">
-      ${crumbs([{ label: 'Home', go: 'home' }, 'Staff desk'])}
-      <p class="eyebrow">Queue review</p><h1>Staff desk</h1>
-      <p class="lede">One place to review proof, record handover, manage private links, and keep desk details accurate.</p>
+    return `<section class="panel wide-panel portal-shell">
+      ${crumbs([{ label: 'Home', go: 'home' }, 'Management Portal'])}
       ${tabBar}
-    </section>
-    ${Object.values(panels).join('')}`;
+      ${Object.values(panels).join('')}
+    </section>`;
   }
 
   // ---------- Admin panel view
@@ -2419,28 +2417,38 @@
       ${tabs.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === tab}" data-act="admin-tab" data-tab="${id}">${esc(label)}</button>`).join('')}
       <button type="button" data-act="logout" style="margin-left:auto; background:#dc2626; color:#white;">Sign out</button>
     </div>`;
-    const panel = (id, title, body) => `<section class="admin-panel" id="admin-${id}" role="tabpanel"${id === tab ? '' : ' hidden'}>
-      ${sectionHead('Admin Panel', title, '')}${body}</section>`;
+    const panel = (id, _title, body) => `<section class="admin-panel" id="admin-${id}" role="tabpanel"${id === tab ? '' : ' hidden'}>${body}</section>`;
 
     // Overview stats
+    const statCard = (label, value, act, tab, filter) => `<button type="button" class="desk-stat-card stat-clickable" data-act="${act}" ${tab?`data-tab="${tab}"`:''} ${filter?`data-filter="${filter}"`:''}><div class="desk-stat-label">${label}</div><div class="desk-stat-value">${value}</div></button>`;
     const overviewBody = `<div class="queue-summary">
-        <div class="desk-stat-card"><div class="desk-stat-label">Active reports</div><div class="desk-stat-value">${stats.totalActive}</div></div>
-        <div class="desk-stat-card"><div class="desk-stat-label">Hidden reports</div><div class="desk-stat-value">${stats.totalHidden}</div></div>
-        <div class="desk-stat-card"><div class="desk-stat-label">Archived reports</div><div class="desk-stat-value">${stats.totalArchived}</div></div>
-        <div class="desk-stat-card"><div class="desk-stat-label">Removed reports</div><div class="desk-stat-value">${stats.totalRemoved}</div></div>
-        <div class="desk-stat-card"><div class="desk-stat-label">Open lost</div><div class="desk-stat-value">${stats.openLost}</div></div>
-        <div class="desk-stat-card"><div class="desk-stat-label">Open found</div><div class="desk-stat-value">${stats.openFound}</div></div>
-        <div class="desk-stat-card"><div class="desk-stat-label">Pending claims</div><div class="desk-stat-value">${stats.pendingClaims}</div></div>
-        <div class="desk-stat-card"><div class="desk-stat-label">Pending handovers</div><div class="desk-stat-value">${stats.pendingHandovers}</div></div>
+        ${statCard('Active reports', stats.totalActive, 'admin-tab', 'items')}
+        ${statCard('Hidden reports', stats.totalHidden, 'admin-tab', 'items')}
+        ${statCard('Archived reports', stats.totalArchived, 'admin-tab', 'items')}
+        ${statCard('Removed reports', stats.totalRemoved, 'admin-tab', 'items')}
+        ${statCard('Open lost', stats.openLost, 'admin-tab', 'items')}
+        ${statCard('Open found', stats.openFound, 'admin-tab', 'items')}
+        ${statCard('Pending claims', stats.pendingClaims, 'admin-tab', 'claims')}
+        ${statCard('Pending handovers', stats.pendingHandovers, 'admin-tab', 'handovers')}
       </div>
       <div class="attention-grid">
+        <section><h3>Needs attention</h3>
+          <ul class="attention-list">
+            ${stats.pendingClaims > 0 ? `<li><span><b>${stats.pendingClaims} claim(s)</b> awaiting review</span><button type="button" class="secondary small" data-act="admin-tab" data-tab="claims">Review</button></li>` : ''}
+            ${stats.pendingHandovers > 0 ? `<li><span><b>${stats.pendingHandovers} handover(s)</b> pending</span><button type="button" class="secondary small" data-act="admin-tab" data-tab="handovers">View</button></li>` : ''}
+            ${stats.totalHidden > 0 ? `<li><span><b>${stats.totalHidden} hidden report(s)</b></span><button type="button" class="secondary small" data-act="admin-tab" data-tab="items">Moderate</button></li>` : ''}
+            ${!stats.pendingClaims && !stats.pendingHandovers && !stats.totalHidden ? '<li><span class="fine-print">No urgent items right now.</span></li>' : ''}
+          </ul>
+        </section>
         <section><h3>Recent moderation actions</h3>
           ${stats.recentModeration && stats.recentModeration.length
-            ? `<ul class="attention-list">${stats.recentModeration.map((e) => `<li><span>${esc(e.actor)}</span> · <span>${esc(e.action)}</span> · <span>#${e.targetId}</span> · <span>${esc(fmtDate(e.createdAt))}</span>${e.detail ? ` · <span class="fine-print">${esc(e.detail)}</span>` : ''}</li>`).join('')}</ul>`
+            ? `<ul class="attention-list">${stats.recentModeration.map((e) => `<li><span>${esc(e.actor)} · ${esc(e.action)} · #${e.targetId}</span><span class="fine-print">${esc(fmtDate(e.createdAt))}${e.detail ? ` · ${esc(e.detail)}` : ''}</span></li>`).join('')}</ul>`
             : '<p class="fine-print">No recent moderation actions.</p>'}</section>
+      </div>
+      <div class="attention-grid" style="margin-top:16px">
         <section><h3>Recent administrative actions</h3>
           ${stats.recentAdmin && stats.recentAdmin.length
-            ? `<ul class="attention-list">${stats.recentAdmin.map((e) => `<li><span>${esc(e.actor)}</span> · <span>${esc(e.action)}</span> · <span>#${e.targetId}</span> · <span>${esc(fmtDate(e.createdAt))}</span>${e.detail ? ` · <span class="fine-print">${esc(e.detail)}</span>` : ''}</li>`).join('')}</ul>`
+            ? `<ul class="attention-list">${stats.recentAdmin.map((e) => `<li><span>${esc(e.actor)} · ${esc(e.action)} · #${e.targetId}</span><span class="fine-print">${esc(fmtDate(e.createdAt))}${e.detail ? ` · ${esc(e.detail)}` : ''}</span></li>`).join('')}</ul>`
             : '<p class="fine-print">No recent administrative actions.</p>'}</section>
       </div>`;
 
@@ -2488,9 +2496,12 @@
 
     // Claims (admin view)
     let claimsBody;
+    let allClaimsForAdmin = [];
     try {
       const allClaims = await api('/api/claims');
       const claims = allClaims.claims || [];
+      allClaimsForAdmin = claims;
+      state.claimsAll = claims;
       const pendingClaims = claims.filter((c) => c.decision === 'pending');
       const approvedClaims = claims.filter((c) => c.decision === 'approved');
       const rejectedClaims = claims.filter((c) => c.decision === 'rejected');
@@ -2500,17 +2511,27 @@
           <button type="button" role="tab" data-act="admin-claim-filter" data-filter="rejected" ${state.adminClaimFilter === 'rejected' ? 'aria-selected="true"' : ''}>Not approved (${rejectedClaims.length})</button>
           <button type="button" role="tab" data-act="admin-claim-filter" data-filter="all" ${state.adminClaimFilter === 'all' ? 'aria-selected="true"' : ''}>All (${claims.length})</button>
         </div>
-        <div class="table-wrap"><table class="admin-table"><thead><tr>
-          <th>ID</th><th>Item</th><th>Claimant</th><th>Decision</th><th>Reason</th><th>Submitted</th><th>Actions</th>
+        ${(() => {
+          const filtered = claims.filter((c) => state.adminClaimFilter === 'all' || c.decision === state.adminClaimFilter);
+          const selected = filtered.find(c => c.id === state.selectedClaimId) || filtered[0] || null;
+          state.selectedClaimId = selected ? selected.id : null;
+          return `
+        <div class="table-wrap"><table class="admin-table claim-queue"><thead><tr>
+          <th>ID</th><th>Item</th><th>Claimant</th><th>Decision</th><th>Match</th><th>Submitted</th><th>Actions</th>
         </tr></thead><tbody>
-          ${claims.filter((c) => state.adminClaimFilter === 'all' || c.decision === state.adminClaimFilter).map((c) => `<tr>
-            <td>${c.id}</td><td>${esc(c.itemTitle)}</td><td>${esc(c.claimant_name || c.claimant_email || 'Guest')}</td>
-            <td>${claimChip(c.decision)}</td><td>${esc(c.reason || '—')}</td><td>${fmtDate(c.createdAt)}</td>
-            <td>
-              ${c.decision === 'pending' ? `<button type="button" class="secondary small" data-act="admin-claim-approve" data-id="${c.id}" title="Approve claim">Approve</button><button type="button" class="secondary small" data-act="admin-claim-reject" data-id="${c.id}" title="Reject claim">Reject</button>` : ''}
-            </td>
-          </tr>`).join('')}
-        </tbody></table></div>`;
+          ${filtered.length ? filtered.map((c) => `<tr class="${c.id===state.selectedClaimId?'selected':''}">
+            <td>#${c.id}</td>
+            <td><button type="button" class="text-link" data-act="select-claim" data-id="${c.id}">${esc(c.itemTitle)}</button></td>
+            <td>${esc(c.claimant ? c.claimant.name : (c.claimant_name || c.claimant_email || 'Guest'))}</td>
+            <td>${claimChip(c.decision)}</td>
+            <td>${c.answerMatches ? '<span class="chip chip-approved">Matches</span>' : '<span class="chip chip-returned">Mismatch</span>'}</td>
+            <td>${fmtDate(c.createdAt)}</td>
+            <td>${c.decision === 'pending' ? `<button type="button" class="secondary small" data-act="admin-claim-approve" data-id="${c.id}">Approve</button> <button type="button" class="secondary small" data-act="admin-claim-reject" data-id="${c.id}">Reject</button>` : '<span class="fine-print">Decided</span>'}</td>
+          </tr>`).join('') : `<tr><td colspan="7">${emptyState('No claims in this view','Claims matching this filter will appear here.')}</td></tr>`}
+        </tbody></table></div>
+        ${claimComparison(selected)}
+        `;
+        })()}`;
     } catch (e) {
       claimsBody = `<div class="error-state">Failed to load claims: ${esc(e.message || e)}</div>`;
     }
@@ -2600,22 +2621,50 @@
       auditBody = emptyState('No recorded actions yet', 'Moderation, role changes, handovers, and settings edits will appear here.');
     }
 
+    // Handovers - real data from claims
+    let handoversBody;
+    try {
+      const hClaims = allClaimsForAdmin || [];
+      const hApproved = hClaims.filter(c => c.decision === 'approved');
+      const hPending = hApproved.filter(c => !c.handedOver);
+      const hDone = hApproved.filter(c => c.handedOver);
+      const hFilter = state.adminHandoverFilter || 'all';
+      const hList = hFilter === 'pending' ? hPending : hFilter === 'completed' ? hDone : hApproved;
+      handoversBody = `
+        <div class="queue-summary">
+          <div class="desk-stat-card"><div class="desk-stat-label">Pending handover</div><div class="desk-stat-value">${hPending.length}</div></div>
+          <div class="desk-stat-card"><div class="desk-stat-label">Completed</div><div class="desk-stat-value">${hDone.length}</div></div>
+          <div class="desk-stat-card"><div class="desk-stat-label">All approved</div><div class="desk-stat-value">${hApproved.length}</div></div>
+        </div>
+        <div class="desk-filter-tabs" role="tablist" aria-label="Handover filter">
+          ${[['all','All'],['pending','Pending handover'],['completed','Completed']].map(([id,label]) =>
+            `<button type="button" role="tab" aria-selected="${hFilter===id}" data-act="admin-handover-filter" data-filter="${id}">${label}</button>`).join('')}
+        </div>
+        ${hList.length ? `<div class="table-wrap"><table class="admin-table"><thead><tr>
+          <th>Claim</th><th>Item</th><th>Claimant</th><th>Status</th><th>Submitted</th><th>Action</th>
+        </tr></thead><tbody>${hList.map(c => `<tr>
+          <td>#${c.id}</td><td>${esc(c.itemTitle)}</td><td>${esc(c.claimant_name || c.claimant_email || 'Guest')}</td>
+          <td>${c.handedOver ? '<span class="chip chip-approved">Completed</span>' : '<span class="chip chip-review">Pending handover</span>'}</td>
+          <td>${fmtDate(c.createdAt)}</td>
+          <td>${c.handedOver ? '<span class="fine-print">Case closed</span>' : `<button type="button" class="secondary small" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">Record handover</button>`}</td>
+        </tr>`).join('')}</tbody></table></div>` : emptyState('No handovers in this view', 'Approved claims ready for handover will appear here.')}
+      `;
+    } catch (e) {
+      handoversBody = `<div class="error-state">Failed to load handovers: ${esc(e.message || e)}</div>`;
+    }
+
     const panels = {
       overview: panel('overview', 'Overview', overviewBody),
       items: panel('items', 'Items / Moderation', itemsBody),
       claims: panel('claims', 'Claims', claimsBody),
-      handovers: panel('handovers', 'Handovers', `<p class="fine-print">Handover management is available in the Control Desk.</p><button type="button" class="secondary" data-act="desk-tab" data-tab="handover">Open Control Desk Handovers</button>`),
+      handovers: panel('handovers', 'Handovers', handoversBody),
       settings: panel('settings', 'Settings', settingsBody),
       users: panel('users', 'Users & Roles', usersBody),
       audit: panel('audit', 'Audit', auditBody)
     };
 
-    return `<section class="panel wide-panel admin-panel-page">
-      ${crumbs([{ label: 'Home', go: 'home' }, 'Admin panel'])}
-      <div class="desk-auth-notice">
-        <p>Signed in as <strong>${esc(state.user.name)}</strong> (${esc(state.user.email)})</p>
-        <p>Role: <span class="chip chip-admin">${esc(state.user.role)}</span></p>
-      </div>
+    return `<section class="panel wide-panel admin-panel-page portal-shell">
+      ${crumbs([{ label: 'Home', go: 'home' }, 'Management Portal'])}
       ${tabBar}
       ${Object.values(panels).join('')}
     </section>`;
@@ -2947,68 +2996,70 @@
         render();
         return;
       }
+      if (act === 'admin-handover-filter') {
+        state.adminHandoverFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
       if (act === 'claim-filter') {
         state.deskClaimFilter = el.dataset.filter;
         state.selectedClaimId = null;
         render();
         return;
       }
-      if (act === 'claim-approve') {
+      if (act === 'claim-approve' || act === 'admin-claim-approve') {
         const id = Number(el.dataset.id);
-        if (!confirm('Approve this claim?')) return;
+        const claim = (state.claimsAll || []).find(c => c.id === id);
+        const title = claim ? claim.itemTitle : 'this claim';
+        const needsOverride = claim && !claim.answerMatches;
+        const answer = await openDialog({
+          title: needsOverride ? 'Override answer mismatch?' : 'Approve this claim?',
+          message: needsOverride
+            ? `The claimant answer does not match the expected answer for "${title}". An override reason is required.`
+            : `Approve the claim for "${title}"? The claimant will be notified to arrange handover.`,
+          confirmLabel: 'Approve claim', cancelLabel: 'Cancel', danger: false,
+          requireReason: needsOverride, reasonLabel: 'Override reason', reasonValue: ''
+        });
+        if (!answer.ok) return;
+        const done = withBusy(el);
         try {
-          main.innerHTML = '';
-          main.insertAdjacentHTML('afterbegin', '<div class="loading-state">Loading...</div>');
-          const r = await api(`/api/claims/${id}/decision`, { method: 'POST', body: { decision: 'approve' } });
+          const body = { decision: 'approve' };
+          if (needsOverride) body.overrideReason = answer.reason;
+          await api(`/api/claims/${id}/decision`, { method: 'POST', body });
           await render();
           toast('Claim approved.', 'success');
         } catch (err) {
-          toast(err.message, 'error');
-        }
+          if (String(err.message || '').includes('override reason')) {
+            const a2 = await openDialog({ title: 'Override reason required', message: err.message, confirmLabel: 'Approve with reason', cancelLabel: 'Cancel', requireReason: true, reasonLabel: 'Override reason' });
+            if (a2.ok) {
+              try { await api(`/api/claims/${id}/decision`, { method: 'POST', body: { decision: 'approve', overrideReason: a2.reason } }); await render(); toast('Claim approved.', 'success'); }
+              catch (e2) { toast(e2.message, 'warning'); }
+            }
+          } else {
+            toast(err.message, 'warning');
+          }
+        } finally { done(); }
         return;
       }
-      if (act === 'claim-reject') {
+      if (act === 'claim-reject' || act === 'admin-claim-reject') {
         const id = Number(el.dataset.id);
-        if (!confirm('Reject this claim?')) return;
+        const claim = (state.claimsAll || []).find(c => c.id === id);
+        const title = claim ? claim.itemTitle : 'this claim';
+        const answer = await openDialog({
+          title: 'Reject this claim?',
+          message: `Reject the claim for "${title}"? A reason is required and will be recorded for staff.`,
+          confirmLabel: 'Reject claim', cancelLabel: 'Cancel', danger: true,
+          requireReason: true, reasonLabel: 'Rejection reason', reasonValue: ''
+        });
+        if (!answer.ok) return;
+        const done = withBusy(el);
         try {
-          main.innerHTML = '';
-          main.insertAdjacentHTML('afterbegin', '<div class="loading-state">Loading...</div>');
-          const r = await api(`/api/claims/${id}/decision`, { method: 'POST', body: { decision: 'reject', reason: 'Rejected by admin' } });
+          await api(`/api/claims/${id}/decision`, { method: 'POST', body: { decision: 'reject', reason: answer.reason } });
           await render();
           toast('Claim rejected.', 'success');
         } catch (err) {
-          toast(err.message, 'error');
-        }
-        return;
-      }
-      if (act === 'admin-claim-approve') {
-        const id = Number(el.dataset.id);
-        if (!confirm('Approve this claim?')) return;
-        try {
-          main.innerHTML = '';
-          main.insertAdjacentHTML('afterbegin', '<div class="loading-state">Loading...</div>');
-          const r = await api(`/api/claims/${id}/decision`, { method: 'POST', body: { decision: 'approve' } });
-          await render();
-          toast('Claim approved.', 'success');
-        } catch (err) {
-          toast(err.message, 'error');
-        }
-        return;
-      }
-      if (act === 'admin-claim-reject') {
-        const id = Number(el.dataset.id);
-        const reason = prompt('Enter a reason for rejecting this claim:');
-        if (reason === null) return;
-        if (!reason.trim()) { toast('A reason is required to reject a claim.', 'error'); return; }
-        try {
-          main.innerHTML = '';
-          main.insertAdjacentHTML('afterbegin', '<div class="loading-state">Loading...</div>');
-          const r = await api(`/api/claims/${id}/decision`, { method: 'POST', body: { decision: 'reject', reason: reason.trim() } });
-          await render();
-          toast('Claim rejected.', 'success');
-        } catch (err) {
-          toast(err.message, 'error');
-        }
+          toast(err.message, 'warning');
+        } finally { done(); }
         return;
       }
       if (act === 'select-claim') {

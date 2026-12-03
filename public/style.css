@@ -391,6 +391,11 @@ main {
   padding: 48px 40px 96px;
   min-height: 60vh;
 }
+main:has(.portal-shell) {
+  max-width: none;
+  width: 100%;
+  padding: 24px 32px 64px;
+}
 main:focus, main:focus-visible { outline: none; }
 main.page-enter { animation: page-in .2s cubic-bezier(.2, .7, .3, 1) both; }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -2665,7 +2670,7 @@ main:has(.desk-tabs) .desk-panel, main:has(.desk-tabs) .admin-panel { scroll-mar
    BLOCK H: user-friendly manage sections - clean, separate, scannable
    ===================================================================== */
 .manage-jump { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 12px 16px; margin-bottom: 20px; }
-.manage-section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 0; overflow: hidden; }
+.manage-section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 0; overflow: visible; }
 .manage-section > summary, .manage-section .section-head { padding: 16px 20px; margin: 0; cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); }
 .manage-section > summary::-webkit-details-marker { display: none; }
 .manage-section > summary h2, .manage-section .section-head h2 { font-size: 1.1rem; margin: 0; }
@@ -2691,7 +2696,7 @@ main:has(.desk-tabs) .desk-panel, main:has(.desk-tabs) .admin-panel { scroll-mar
 .manage-subnav button { min-height: 40px; padding: 8px 16px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--secondary); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .manage-subnav button:hover { background: var(--surface-subtle); color: var(--text); }
 .manage-subnav button[aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
-.manage-section-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); overflow: hidden; }
+.manage-section-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); overflow: visible; }
 .manage-section-card .section-head { padding: 16px 20px; margin: 0; border-bottom: 1px solid var(--border); background: var(--surface); }
 .manage-section-card .section-head h2 { margin: 0; font-size: 1.2rem; }
 .manage-section-card .section-head .eyebrow { margin: 0 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -2702,3 +2707,113 @@ main:has(.desk-tabs) .desk-panel, main:has(.desk-tabs) .admin-panel { scroll-mar
   .manage-subnav button { flex: none; }
   .manage-section-card .section-head, .manage-section-card .manage-body { padding-left: 14px; padding-right: 14px; }
 }
+
+/* =====================================================================
+   BLOCK J: Management Portal professional shell
+   ===================================================================== */
+.portal-shell { max-width: none; width: 100%; }
+.portal-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.portal-header h1 { margin: 4px 0 6px; font-size: clamp(1.6rem, 2.5vw, 2.2rem); }
+.portal-header .lede { margin: 0; color: var(--secondary); max-width: 72ch; }
+.portal-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.stat-clickable { cursor: pointer; text-align: left; font: inherit; width: 100%; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.stat-clickable:hover { border-color: var(--accent, #2563eb); box-shadow: 0 4px 14px rgba(0,0,0,.06); transform: translateY(-1px); }
+.stat-clickable:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
+.desk-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; padding: 0; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.desk-tabs button { min-height: 40px; padding: 8px 14px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--secondary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.desk-tabs button:hover { background: var(--surface-subtle); color: var(--text); }
+.desk-tabs button[aria-selected="true"] { background: var(--surface); border-color: var(--border); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.admin-table th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; }
+.admin-table td, .admin-table th { padding: 10px 12px; vertical-align: middle; }
+.admin-table tr:hover td { background: var(--surface-subtle); }
+.admin-table tr.selected td { background: color-mix(in srgb, var(--accent, #2563eb) 8%, var(--surface)); }
+.claim-queue .text-link { font: inherit; color: var(--text); font-weight: 600; text-decoration: underline; text-decoration-color: var(--border); cursor: pointer; background: none; border: none; padding: 0; }
+.claim-queue .text-link:hover { color: var(--accent, #2563eb); }
+.compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; margin: 16px 0; }
+.compare-col { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); }
+.compare-col.match { border-color: color-mix(in srgb, #16a34a 40%, var(--border)); background: color-mix(in srgb, #16a34a 6%, var(--surface)); }
+.compare-col.mismatch { border-color: color-mix(in srgb, #dc2626 30%, var(--border)); background: color-mix(in srgb, #dc2626 4%, var(--surface)); }
+.compare-answer { font-size: 1rem; line-height: 1.5; margin: 8px 0; word-break: break-word; }
+.claim-review { margin-top: 16px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.review-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 8px; }
+.review-head h3 { margin: 0; }
+.sticky-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.attention-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; margin-top: 16px; }
+.attention-grid section { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.attention-grid h3 { margin: 0 0 12px; font-size: 1rem; }
+.attention-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.attention-list li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.attention-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.queue-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.desk-stat-card { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.desk-stat-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.desk-stat-value { font-size: 1.8rem; font-weight: 800; line-height: 1.1; margin-top: 6px; color: var(--text); }
+.settings-form { display: grid; gap: 16px; max-width: 720px; }
+.settings-form label { display: grid; gap: 6px; font-weight: 600; }
+.settings-form input, .settings-form select, .settings-form textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: var(--surface); color: var(--text); }
+.settings-form .fine-print { font-weight: 400; color: var(--muted); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.table-wrap .admin-table { margin: 0; border: 0; }
+.table-wrap .admin-table th:first-child, .table-wrap .admin-table td:first-child { padding-left: 16px; }
+.table-wrap .admin-table th:last-child, .table-wrap .admin-table td:last-child { padding-right: 16px; }
+@media (max-width: 900px) {
+  .portal-header { flex-direction: column; align-items: stretch; }
+  .portal-user { align-items: flex-start; flex-direction: row; }
+  .compare-grid, .attention-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .desk-tabs { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
+  .desk-tabs button { flex: none; white-space: nowrap; }
+  .queue-summary { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+
+/* =====================================================================
+   BLOCK K: Scrolling / visibility safety for management portal
+   ===================================================================== */
+html, body { overflow-x: hidden; overflow-y: auto; height: auto; }
+body { min-height: 100vh; }
+main { min-height: 60vh; overflow: visible; }
+.panel.portal-shell, .portal-shell, .admin-panel-page, .desk-panel, .admin-panel, .portal-shell.wide-panel, .wide-panel.portal-shell {
+  overflow: visible;
+  max-width: none;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+}
+.portal-shell .manage-section-card,
+.portal-shell .manage-section,
+.portal-shell .desk-panel,
+.portal-shell .admin-panel { overflow: visible; max-height: none; }
+.table-wrap, .table-container {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+}
+.table-wrap > table, .table-container > table, .admin-table, .management-table {
+  width: 100%;
+  min-width: 980px;
+}
+.admin-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; }
+.admin-table th, .admin-table td { white-space: normal; word-break: normal; overflow-wrap: break-word; vertical-align: middle; }
+.admin-table td:last-child, .admin-table th:last-child { white-space: nowrap; min-width: 160px; }
+.admin-table th:nth-child(1), .admin-table td:nth-child(1) { width: 64px; white-space: nowrap; }
+.admin-table th:nth-child(2), .admin-table td:nth-child(2) { width: 90px; white-space: nowrap; }
+.attention-list li, .review-head, .portal-header { min-width: 0; }
+.portal-header > * { min-width: 0; }
+/* Prevent accidental nested vertical scroll traps */
+.queue-summary, .attention-grid, .manage-body, .claim-review, .settings-form { overflow: visible; max-height: none; }
+@media (max-width: 900px) {
+  .table-wrap > table, .table-container > table, .admin-table, .management-table { min-width: 860px; }
+}
+@media (max-width: 640px) {
+  .table-wrap > table, .table-container > table, .admin-table, .management-table { min-width: 760px; }
+  .portal-shell { padding-left: 16px; padding-right: 16px; }
+}
+
+/* Block K tweak: compact portal top */
+.portal-shell .crumbs { margin-bottom: 8px; }
+.portal-shell .desk-tabs { margin-top: 0; margin-bottom: 16px; }
+.portal-shell .admin-panel > :first-child, .portal-shell .desk-panel > :first-child { margin-top: 0; }
+.portal-shell .queue-summary { margin-top: 0; }
