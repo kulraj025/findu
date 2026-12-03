@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-cKS0S6/E7+OXUCfbcYa/EwNlKq27hNVA+tmgnzD5QZ8='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' https: data:; form-action 'self'; img-src 'self' data: blob: https://blob.vercel-storage.com https://*.public.blob.vercel-storage.com; object-src 'none'; script-src 'self' 'sha256-g2CK+6CqEmU7RtBJKQAxMKHtuPIVYfPQV73M9DHaoKs=' 'sha256-8quh78t9lCp5EPqHGyvfP9XjYBbfYLza2GJg3ob/J3c='; script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'">
   <meta name="theme-color" content="#F7F5F0">
   <meta name="description" content="FindU — campus lost-and-found noticeboard with private proof review. Guest browsing and reporting need no account.">
   <title>FindU: Lost on Campus, Found with FindU</title>
@@ -2364,6 +2364,354 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   .success-panel > .check-mark { animation: none !important; transform: none !important; }
   .filter-sheet { transition: none !important; }
 }
+
+/* =====================================================================
+   FindU UI/UX redesign layer. Keep this block at the VERY END of the file.
+   It only recolors and polishes the rules above (no markup or logic is
+   touched). Light is the default, dark is navy, orange is the primary
+   colour (Lost) and green is the "Found" colour.
+   ===================================================================== */
+
+:root {
+  color-scheme: light;
+  --bg: #F3F5F9;
+  --surface: #FFFFFF;
+  --surface-subtle: #E9EDF4;
+  --surface-raised: #FFFFFF;
+  --border: #D5DBE6;
+  --border-strong: #B7C1D2;
+  --text: #14202F;
+  --secondary: #3A495E;
+  --muted: #516075;
+  --tertiary: #66768C;
+
+  --primary: #C2410C;
+  --primary-hover: #9A3412;
+  --primary-active: #7C2D12;
+  --primary-tint: #FFEDE0;
+  --on-primary: #FFFFFF;
+
+  --accent: #18794E;
+  --accent-hover: #136540;
+  --accent-active: #0F5232;
+  --accent-tint: #E3F4EB;
+  --accent-hover-tint: #CDEBDC;
+  --on-accent: #FFFFFF;
+
+  --amber: #9A6700;
+  --amber-ink: #7A4F00;
+  --amber-tint: #FDF1CF;
+  --violet: #6D4AD8;
+  --violet-ink: #5B3CC4;
+  --violet-tint: #ECE8FB;
+  --danger: #B42318;
+  --danger-ink: #912018;
+  --danger-tint: #FDE7E4;
+  --success: #18794E;
+  --success-ink: #136540;
+  --success-tint: #E3F4EB;
+
+  --focus-ring: #C2410C;
+  --scrim: rgba(12, 21, 34, .55);
+  --spinner-track: rgba(255, 255, 255, .42);
+  --spinner-color: #FFFFFF;
+
+  --r-control: 12px;
+  --r-card: 16px;
+  --r-hero: 24px;
+  --r-pill: 999px;
+
+  --shadow-1: 0 1px 2px rgba(20, 32, 47, .05);
+  --shadow-2: 0 6px 16px rgba(20, 32, 47, .08);
+  --shadow-3: 0 16px 36px rgba(20, 32, 47, .14);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0C1522;
+  --surface: #142034;
+  --surface-subtle: #1B2A42;
+  --surface-raised: #1A2A42;
+  --border: #2B3D58;
+  --border-strong: #3C5273;
+  --text: #EDF2F9;
+  --secondary: #C9D4E3;
+  --muted: #A8B6CB;
+  --tertiary: #93A3BB;
+
+  --primary: #FF8F4D;
+  --primary-hover: #FFA46C;
+  --primary-active: #FF7A2E;
+  --primary-tint: #3A2417;
+  --on-primary: #1C0D04;
+
+  --accent: #5FD3A0;
+  --accent-hover: #86E3BB;
+  --accent-active: #41C28B;
+  --accent-tint: #123428;
+  --accent-hover-tint: #184233;
+  --on-accent: #07140E;
+
+  --amber: #F5C26B;
+  --amber-ink: #FAD58F;
+  --amber-tint: #3A2E14;
+  --violet: #B6A4FF;
+  --violet-ink: #CDBFFF;
+  --violet-tint: #2A2350;
+  --danger: #FF8A80;
+  --danger-ink: #FFB4AC;
+  --danger-tint: #3E1C22;
+  --success: #5FD3A0;
+  --success-ink: #8BE3BC;
+  --success-tint: #123428;
+
+  --focus-ring: #FF8F4D;
+  --scrim: rgba(4, 9, 16, .72);
+  --spinner-track: rgba(28, 13, 4, .35);
+  --spinner-color: #1C0D04;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-2: 0 6px 16px rgba(0, 0, 0, .40);
+  --shadow-3: 0 16px 36px rgba(0, 0, 0, .55);
+}
+
+/* ---------------------------------------------------------- type */
+h1, h2, h3, h4 { letter-spacing: -.02em; }
+h1, h2 { font-weight: 800; }
+::selection { background: var(--primary-tint); color: var(--text); }
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; box-shadow: none; }
+
+/* ---------------------------------------------------- header + nav */
+header.top { background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+#nav button, .nav button { min-height: 40px; padding: 6px 16px; border-radius: var(--r-pill); font-size: 15px; }
+#nav button:hover, .nav button:hover { background: var(--surface-subtle); color: var(--text); }
+#nav button[aria-current="page"], .nav button[aria-current="page"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+#nav button.nav-report { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+#nav button.nav-report:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--on-primary); }
+#nav button.nav-report:active { background: var(--primary-active); border-color: var(--primary-active); }
+.theme-toggle, .nav-toggle { border-radius: var(--r-pill); }
+
+/* ------------------------------------------------ calm card surfaces */
+.panel, .desk-note, .auth-notes, .staff-panel, .hero, .hero-visual, .cta-band,
+.item-card, .category-tile, .type-card, .collage-tile { box-shadow: none; }
+.item-card:hover, .category-tile:hover:not(:disabled), .type-card:hover:not(:disabled) { box-shadow: var(--shadow-2); }
+.category-tile:hover:not(:disabled) { border-color: var(--primary); }
+.admin-panel-page { max-width: none; }
+
+/* ------------------- lost-property tag: colour bar + punched hole */
+.item-card { border-top: 5px solid var(--border-strong); border-radius: var(--r-card); }
+.item-card:has(.chip-lost) { border-top-color: var(--primary); }
+.item-card:has(.chip-found) { border-top-color: var(--accent); }
+.item-card:has(.chip-review) { border-top-color: var(--amber); }
+.item-card:has(.chip-returned) { border-top-color: var(--violet); }
+.item-card::after { content: ""; position: absolute; top: 5px; right: 16px; z-index: 3; width: 12px; height: 12px; border: 2px solid var(--border-strong); border-radius: 50%; background: var(--bg); pointer-events: none; }
+
+/* ------------------------------------------------ status chips */
+.chip-lost { --chip-bg: var(--primary-tint); --chip-fg: var(--primary); --chip-border: transparent; }
+.chip-found { --chip-bg: var(--accent-tint); --chip-fg: var(--accent); --chip-border: transparent; }
+.chip-returned { --chip-bg: var(--violet-tint); --chip-fg: var(--violet-ink); --chip-border: transparent; }
+html[data-theme="dark"] .chip-art { --chip-bg: rgba(12, 21, 34, .82); --chip-fg: var(--secondary); --chip-border: var(--border-strong); }
+
+/* ------------------------------------------ home action cards */
+.action-found { border-color: rgba(24, 121, 78, .30); }
+.action-lost .action-copy { color: rgba(255, 255, 255, .92); }
+html[data-theme="dark"] .action-found { border-color: rgba(95, 211, 160, .40); }
+html[data-theme="dark"] .action-lost .action-copy { color: rgba(28, 13, 4, .86); }
+html[data-theme="dark"] .action-lost .action-icon,
+html[data-theme="dark"] .action-lost .action-arrow { background: rgba(28, 13, 4, .16); }
+
+/* ------------------------------------------- tables + dialogs + misc */
+.admin-table tbody tr:hover, .desk-table tbody tr:hover { background: var(--surface-subtle); }
+html[data-theme="dark"] .dialog-confirm.danger { color: #2A0A0A; }
+button.secondary.loading-button::before, .btn-secondary.loading::before { border-color: rgba(194, 65, 12, .22); border-top-color: var(--primary); }
+@keyframes timeline-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, .24); } 50% { box-shadow: 0 0 0 8px rgba(194, 65, 12, 0); } }
+
+/* =====================================================================
+   BLOCK B: Staff desk + Admin panel polish (pure CSS, no markup changes)
+   ===================================================================== */
+
+/* The admin page was capped at 800px wide; let it use the full page */
+.admin-panel-page { max-width: none; }
+
+/* Page titles and small labels on these two pages */
+main:has(.desk-tabs) h1 { font-size: clamp(2rem, 4vw, 3rem); }
+main:has(.desk-tabs) .eyebrow { text-transform: none; letter-spacing: 0; color: var(--muted); font-size: 14px; }
+
+/* Tabs as pills (selected tab = solid dark pill) */
+.desk-tabs { gap: 6px; border-bottom: 0; padding-bottom: 0; }
+.desk-tabs button { border-radius: var(--r-pill); font-weight: 700; }
+.desk-tabs button[aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.desk-tabs button[data-act="logout"] { background: transparent !important; color: var(--danger) !important; border: 1px solid var(--danger) !important; margin-left: auto; }
+.desk-filter-tabs button { border-radius: var(--r-pill); }
+.desk-filter-tabs button[aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+@media (max-width: 720px) {
+  .desk-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .desk-tabs button { flex: none; }
+}
+
+/* Staff desk sections become calm cards */
+.desk-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-hero); padding: 24px clamp(16px, 3vw, 32px); }
+.desk-panel .section-head { margin-bottom: 20px; }
+
+/* Overview numbers: real stat cards instead of plain text */
+.queue-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 4px 0 8px; }
+.desk-stat-card { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-card); }
+.desk-stat-card > div { min-width: 0; }
+.desk-stat-label { color: var(--muted); font-size: 14px; font-weight: 600; }
+.desk-stat-value { font-size: 2.25rem; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+
+/* "Claims awaiting review" and "Approved, awaiting handover" */
+.attention-grid { gap: 20px; margin-top: 28px; }
+.attention-grid h3 { font-size: 1.05rem; margin-bottom: 12px; }
+.attention-list li { background: var(--bg); border-color: var(--border); }
+
+/* Tables */
+.table-wrap { border-radius: var(--r-card); }
+.admin-table th, .desk-table th, .admin-table td, .desk-table td { padding: 12px 16px; }
+.admin-table th, .desk-table th { text-transform: none; }
+
+/* =====================================================================
+   BLOCK C (optional): tabs become a left sidebar on wide screens.
+   If the Staff desk or Admin page looks wrong, delete this whole block,
+   run `npm run build`, and the tabs go back to a row on top.
+   ===================================================================== */
+@media (min-width: 1000px) {
+  main:has(> .panel > .desk-tabs) { display: grid; grid-template-columns: 232px minmax(0, 1fr); column-gap: 32px; row-gap: 0; align-items: start; }
+  main:has(> .panel > .desk-tabs) > .panel { display: contents; }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs { grid-column: 1; grid-row: 1 / span 30; position: sticky; top: 96px; flex-direction: column; flex-wrap: nowrap; margin: 0; padding: 0; overflow: visible; }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs button { width: 100%; justify-content: flex-start; text-align: left; border-radius: var(--r-control); }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs button[data-act="logout"] { margin: 12px 0 0; }
+  main:has(> .panel > .desk-tabs) > .panel > :not(.desk-tabs),
+  main:has(> .panel > .desk-tabs) > .desk-panel { grid-column: 2; }
+}
+
+/* =====================================================================
+   BLOCK D: polish pass for the Staff desk + Admin panel
+   (append after Blocks A, B and C; pure CSS)
+   ===================================================================== */
+
+/* Page header: calmer, tighter, no repeated small labels */
+main:has(.desk-tabs) .section-head .eyebrow,
+main:has(.desk-tabs) .panel > .eyebrow { display: none; }
+main:has(.desk-tabs) .crumbs { margin-bottom: 4px; }
+main:has(.desk-tabs) h1 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin-top: 2px; }
+main:has(.desk-tabs) .lede { margin: 8px 0 24px; color: var(--muted); }
+.admin-panel-page > p { margin: 0 0 4px; font-size: 15px; color: var(--secondary); }
+
+/* Claim status tabs become pills */
+.desk-filter-tabs { gap: 8px; margin-bottom: 20px; border-bottom: 0; }
+.desk-filter-tabs button { min-height: 40px; padding: 6px 16px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--secondary); }
+.desk-filter-tabs button:hover { background: var(--surface-subtle); color: var(--text); }
+.desk-filter-tabs button[aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+
+/* Tables: clearer header, soft zebra rows, highlighted selected row */
+.admin-table th, .desk-table th { background: var(--surface-subtle); color: var(--secondary); }
+.admin-table tbody tr:nth-child(even), .desk-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-subtle) 45%, transparent); }
+.admin-table tbody tr:hover, .desk-table tbody tr:hover { background: var(--surface-subtle); }
+.admin-table tbody tr.selected, .desk-table tbody tr.selected { background: var(--primary-tint); }
+
+/* Claim review: answer cards side by side (stacked on phones) */
+.claim-review { margin-top: 20px; padding: clamp(16px, 3vw, 28px); border-radius: var(--r-hero); background: var(--bg); }
+.review-head h3 { font-size: 1.25rem; }
+.compare-grid { gap: 16px; }
+.compare-col { padding: 18px; border-width: 2px; border-radius: var(--r-card); }
+@media (max-width: 720px) { .compare-grid { grid-template-columns: 1fr; } }
+
+/* Wide screens: sidebar becomes a quiet navigation card */
+@media (min-width: 1000px) {
+  main:has(> .panel > .desk-tabs) { padding-top: 32px; }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs { padding: 10px; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-hero); }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs button { min-height: 44px; padding: 8px 14px; border-color: transparent; background: transparent; color: var(--secondary); }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs button:hover { background: var(--surface-subtle); color: var(--text); }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs button[aria-selected="true"] { background: var(--text); color: var(--bg); }
+  main:has(> .panel > .desk-tabs) > .panel > .desk-tabs button[data-act="logout"] { margin: 8px 0 0; }
+  main:has(> .panel > .desk-tabs) > .desk-panel { margin-top: 0; }
+  .admin-panel { margin-top: 0; padding: 24px clamp(16px, 3vw, 32px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-hero); }
+  .admin-panel .section-head { margin-bottom: 20px; }
+}
+
+/* =====================================================================
+   BLOCK E: filters and one-window organization for Staff desk + Admin
+   ===================================================================== */
+.desk-filter-tabs { flex-wrap: wrap; align-items: center; }
+.desk-filter-tabs button { white-space: nowrap; }
+.admin-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-hero); padding: 24px clamp(16px, 3vw, 32px); }
+.admin-panel .section-head { margin-bottom: 20px; }
+main:has(.desk-tabs) .desk-panel, main:has(.desk-tabs) .admin-panel { scroll-margin-top: 96px; }
+@media (max-width: 720px) {
+  .desk-filter-tabs { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+  .desk-filter-tabs button { flex: none; }
+}
+
+/* =====================================================================
+   BLOCK F: one-window management layout for Staff desk + Admin
+   ===================================================================== */
+.manage-grid { display: grid; gap: 20px; grid-template-columns: 1fr; }
+.manage-section { background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-card); padding: 20px; }
+.manage-section .section-head { margin-bottom: 14px; }
+.manage-section .section-head h2 { font-size: 1.1rem; margin: 0; }
+.manage-section .section-head .eyebrow { font-size: 12px; margin-bottom: 2px; }
+.manage-section .table-wrap { margin-top: 10px; }
+.manage-section .desk-filter-tabs { margin-bottom: 12px; }
+.manage-section .button-row { margin-top: 12px; }
+@media (min-width: 1200px) {
+  .manage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .manage-section:nth-child(1),
+  .manage-section:nth-child(2),
+  .manage-section:nth-child(5) { grid-column: span 2; }
+}
+
+/* =====================================================================
+   BLOCK G: separate sections, no internal scroll traps, easy per-section view
+   ===================================================================== */
+.manage-section { overflow: visible; max-height: none; }
+.manage-section .table-wrap { overflow-x: auto; overflow-y: visible; max-height: none; }
+.manage-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.manage-jump a, .manage-jump button { min-height: 36px; padding: 6px 14px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--secondary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.manage-jump a:hover, .manage-jump button:hover { background: var(--surface-subtle); color: var(--text); }
+.manage-section { scroll-margin-top: 96px; }
+
+/* =====================================================================
+   BLOCK H: user-friendly manage sections - clean, separate, scannable
+   ===================================================================== */
+.manage-jump { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 12px 16px; margin-bottom: 20px; }
+.manage-section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 0; overflow: hidden; }
+.manage-section > summary, .manage-section .section-head { padding: 16px 20px; margin: 0; cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); }
+.manage-section > summary::-webkit-details-marker { display: none; }
+.manage-section > summary h2, .manage-section .section-head h2 { font-size: 1.1rem; margin: 0; }
+.manage-section > summary .eyebrow, .manage-section .section-head .eyebrow { font-size: 12px; margin: 0 0 2px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.manage-section > summary::after { content: "▾"; font-size: 14px; color: var(--muted); transition: transform .15s ease; }
+.manage-section:not([open]) > summary::after { transform: rotate(-90deg); }
+.manage-section .manage-body { padding: 0 20px 20px; border-top: 1px solid var(--border); }
+.manage-section .table-wrap { margin-top: 12px; border-radius: 12px; }
+.manage-section .desk-filter-tabs { margin: 12px 0; }
+.manage-section .button-row { margin-top: 12px; }
+.admin-table th, .desk-table th { font-size: 12px; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); background: var(--surface-subtle); }
+.admin-table td, .desk-table td { font-size: 14px; vertical-align: middle; }
+.admin-table td .secondary.small, .desk-table td .secondary.small { padding: 4px 10px; font-size: 12px; min-height: 30px; }
+@media (max-width: 720px) {
+  .manage-section .manage-body { padding: 0 14px 16px; }
+  .manage-section > summary, .manage-section .section-head { padding: 14px; }
+}
+
+/* =====================================================================
+   BLOCK I: Manage sub-navigation (separate section list)
+   ===================================================================== */
+.manage-subnav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; }
+.manage-subnav button { min-height: 40px; padding: 8px 16px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--secondary); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.manage-subnav button:hover { background: var(--surface-subtle); color: var(--text); }
+.manage-subnav button[aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.manage-section-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); overflow: hidden; }
+.manage-section-card .section-head { padding: 16px 20px; margin: 0; border-bottom: 1px solid var(--border); background: var(--surface); }
+.manage-section-card .section-head h2 { margin: 0; font-size: 1.2rem; }
+.manage-section-card .section-head .eyebrow { margin: 0 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.manage-section-card .manage-body { padding: 16px 20px 20px; }
+.manage-section-card .table-wrap { overflow-x: auto; overflow-y: visible; max-height: none; }
+@media (max-width: 720px) {
+  .manage-subnav { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+  .manage-subnav button { flex: none; }
+  .manage-section-card .section-head, .manage-section-card .manage-body { padding-left: 14px; padding-right: 14px; }
+}
   </style>
 </head>
 <body>
@@ -2602,6 +2950,16 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     reportPhotoUrl: null,
     deskTab: 'overview',
     deskClaimFilter: 'pending',
+    deskItemFilter: 'all',
+    deskLinkFilter: 'all',
+    deskAuditFilter: '',
+    adminTab: 'overview',
+    adminManageSection: 'items',
+    deskManageSection: 'claims',
+    adminClaimFilter: 'all',
+    adminItemFilter: 'all',
+    adminLinkFilter: 'all',
+    adminAuditFilter: '',
     selectedClaimId: null,
     claimsAll: [],
     viewMode: 'grid',
@@ -4626,13 +4984,15 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     const userRows = users ? users.users || [] : [];
     const settingRows = settings ? settings.settings || {} : {};
 
+    const tabMap = { manage: 'claims' };
+    const rawTab = tabMap[state.deskTab] || state.deskTab;
     const tabs = [
       ['overview', 'Overview'], ['claims', 'Claims'], ['handover', 'Handovers'],
       ['items', 'Items'], ['links', 'Guest links']
     ];
     if (admin) tabs.push(['users', 'Users'], ['settings', 'Settings']);
     tabs.push(['audit', 'Audit']);
-    const tab = tabs.some((t) => t[0] === state.deskTab) ? state.deskTab : 'overview';
+    const tab = tabs.some((t) => t[0] === rawTab) ? rawTab : 'overview';
 
     const tabBar = `<div class="desk-tabs" role="tablist" aria-label="Control Desk sections">
       ${tabs.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === tab}" data-act="desk-tab" data-tab="${id}">${esc(label)}</button>`).join('')}
@@ -4671,12 +5031,18 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     let itemsBody;
     if (admin) {
       try {
-        const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 20 });
-        if (list && list.length > 0) {
-          itemsBody = `<div class="table-wrap"><table class="admin-table"><thead><tr>
+        const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 50 });
+        const itemFilter = state.deskItemFilter || 'all';
+        const filteredList = itemFilter === 'all' ? list : list.filter((it) => (it.moderation_state || 'active') === itemFilter);
+        const itemFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Item moderation filter">
+          ${[['all','All'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
+            `<button type="button" role="tab" aria-selected="${itemFilter===id}" data-act="desk-item-filter" data-filter="${id}">${label}</button>`).join('')}
+        </div>`;
+        if (filteredList && filteredList.length > 0) {
+          itemsBody = `${itemFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
             <th>ID</th><th>Type</th><th>Category</th><th>Title</th><th>Location</th><th>Event Date</th><th>Submitted</th><th>Reporter</th><th>Status</th><th>Moderation State</th><th>Actions</th>
           </tr></thead><tbody>
-            ${list.map((it) => {
+            ${filteredList.map((it) => {
               const ms = it.moderation_state || 'active';
               const mc = ms === 'active' ? '<span class="chip chip-active">active</span>' :
                        ms === 'hidden' ? '<span class="chip chip-hidden">hidden</span>' :
@@ -4687,7 +5053,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
               const safeReporter = it.reporter_id ? (it.reporter_email ? maskEmail(it.reporter_email) : `User #${it.reporter_id}`) : 'Guest';
               const reasonDisplay = it.moderation_reason ? `<div class="mod-reason">${esc(it.moderation_reason)}</div>` : '';
               return `<tr>
-                <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
+                <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}${reasonDisplay}</td>
                 <td>
                   ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
                   ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
@@ -4697,9 +5063,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
                 </td>`;
             }).join('')}
           </tbody></table></div>
-          ${total > 20 ? `<div class="pagination">Showing 1-${Math.min(20, total)} of ${total} items</div>` : ''}`;
+          ${total > 50 ? `<div class="pagination">Showing 1-${Math.min(50, total)} of ${total} items</div>` : ''}`;
         } else {
-          itemsBody = emptyState('No items in moderation queue', 'No reports match the current filters.');
+          itemsBody = `${itemFilterBar}${emptyState('No items in moderation queue', 'No reports match the current filter.')}`;
         }
       } catch (e) {
         itemsBody = `<div class="error-state">Failed to load items moderation queue: ${esc(e.message || e)}</div>`;
@@ -4716,11 +5082,22 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       ? '<button type="button" class="secondary" data-act="archive">Archive expired listings</button>'
       : '<p class="fine-print">Only an admin can archive expired listings.</p>';
 
+    const linkFilter = state.deskLinkFilter || 'all';
+    const filteredLinks = linkRows.filter((l) => {
+      if (linkFilter === 'active') return !l.revoked;
+      if (linkFilter === 'revoked') return l.revoked;
+      if (linkFilter === 'verified') return l.verified;
+      return true;
+    });
+    const linkFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Link filter">
+      ${[['all','All'],['active','Active'],['revoked','Revoked'],['verified','Verified']].map(([id,label]) =>
+        `<button type="button" role="tab" aria-selected="${linkFilter===id}" data-act="desk-link-filter" data-filter="${id}">${label}</button>`).join('')}
+    </div>`;
     const linksBody = linkRows.length
-      ? `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      ? `${linkFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
           <th>Item</th><th>Link</th><th>Contact</th><th>Verified</th><th>Claim</th><th>Status</th><th>Created</th><th></th>
         </tr></thead><tbody>
-        ${linkRows.map((l) => `<tr>
+        ${filteredLinks.length ? filteredLinks.map((l) => `<tr>
           <td>${esc(l.itemTitle)}</td>
           <td>${esc(l.purpose)}</td>
           <td>${esc(l.email || 'Not supplied')}</td>
@@ -4729,7 +5106,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
           <td>${l.revoked ? '<span class="chip chip-returned">Revoked</span>' : '<span class="chip chip-approved">Active</span>'}</td>
           <td>${esc(fmtDate(l.createdAt))}</td>
           <td>${l.revoked ? '<span class="fine-print">Off</span>' : `<button type="button" class="secondary" data-act="admin-revoke" data-id="${l.id}">Revoke</button>`}</td>
-        </tr>`).join('')}
+        </tr>`).join('') : `<tr><td colspan="8">${emptyState('No links match this filter', 'Try another filter.')}</td></tr>`}
         </tbody></table></div>`
       : emptyState('No private links yet', 'Guest report and claim links will be listed here without their secrets.');
 
@@ -4763,17 +5140,33 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       <p class="fine-print">These values appear on the public Help page and, if set, above the home board. Nothing is invented by FindU.</p>
     </form>`;
 
+    const auditFilter = state.deskAuditFilter || 'all';
+    const auditMatch = (e) => {
+      const a = String(e.action || '').toLowerCase();
+      if (auditFilter === 'all') return true;
+      if (auditFilter === 'claim') return a.includes('claim');
+      if (auditFilter === 'handover') return a.includes('handover') || a.includes('return');
+      if (auditFilter === 'role') return a.includes('role') || a.includes('user');
+      if (auditFilter === 'settings') return a.includes('setting');
+      if (auditFilter === 'link') return a.includes('link') || a.includes('revoke');
+      return true;
+    };
+    const filteredAudit = events.filter(auditMatch);
+    const auditFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Audit filter">
+      ${[['all','All'],['claim','Claims'],['handover','Handovers'],['role','Roles'],['settings','Settings'],['link','Links']].map(([id,label]) =>
+        `<button type="button" role="tab" aria-selected="${auditFilter===id}" data-act="desk-audit-filter" data-filter="${id}">${label}</button>`).join('')}
+    </div>`;
     const auditBody = events.length
-      ? `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      ? `${auditFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
           <th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th>
         </tr></thead><tbody>
-        ${events.map((e) => `<tr>
+        ${filteredAudit.length ? filteredAudit.map((e) => `<tr>
           <td>${esc(fmtDate(e.createdAt))}</td>
           <td>${esc(e.actor)}</td>
           <td>${esc(e.action)}</td>
           <td>${esc(e.targetType || '—')}${e.targetId ? ' #' + e.targetId : ''}</td>
           <td>${esc(e.detail || '—')}</td>
-        </tr>`).join('')}
+        </tr>`).join('') : `<tr><td colspan="5">${emptyState('No actions match this filter', 'Try another filter.')}</td></tr>`}
         </tbody></table></div>`
       : emptyState('No recorded actions yet', 'Decisions, handovers, role changes and settings edits will appear here.');
 
@@ -4834,20 +5227,22 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         ${admin ? '<button type="button" class="secondary" data-act="desk-tab" data-tab="settings">Desk settings</button>' : ''}
       </div>`;
 
+    const panels = {
+      overview: panel('overview', 'Overview', overviewBody),
+      claims: panel('claims', 'Claims', claimsBody),
+      handover: panel('handover', 'Handovers', approvedCards),
+      items: panel('items', 'Items', `${itemsBody}<div class="button-row">${archiveControl}</div>`),
+      links: panel('links', 'Guest links', linksBody),
+      ...(admin ? { users: panel('users', 'Users & Roles', usersBody), settings: panel('settings', 'Settings', settingsBody) } : {}),
+      audit: panel('audit', 'Audit', auditBody)
+    };
     return `<section class="panel">
       ${crumbs([{ label: 'Home', go: 'home' }, 'Staff desk'])}
       <p class="eyebrow">Queue review</p><h1>Staff desk</h1>
       <p class="lede">One place to review proof, record handover, manage private links, and keep desk details accurate.</p>
       ${tabBar}
     </section>
-    ${panel('overview', 'Overview', overviewBody)}
-    ${panel('claims', 'Private claim review', claimsBody)}
-    ${panel('handover', 'Handover queue', approvedCards)}
-    ${panel('items', 'Items and archive', `${itemsBody}<div class="button-row">${archiveControl}</div>`)}
-    ${panel('links', 'Private guest links', linksBody)}
-    ${admin ? panel('users', 'Users and roles', usersBody) : ''}
-    ${admin ? panel('settings', 'Desk settings', settingsBody) : ''}
-    ${panel('audit', 'Audit trail', auditBody)}`;
+    ${Object.values(panels).join('')}`;
   }
 
   // ---------- Admin panel view
@@ -4881,8 +5276,7 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
     const tabs = [
       ['overview', 'Overview'], ['items', 'Items / Moderation'], ['claims', 'Claims'],
-      ['handover', 'Handovers'], ['users', 'Users and Roles'], ['settings', 'Settings'],
-      ['audit', 'Audit']
+      ['handovers', 'Handovers'], ['settings', 'Settings'], ['users', 'Users & Roles'], ['audit', 'Audit']
     ];
     const tab = tabs.some((t) => t[0] === state.adminTab) ? state.adminTab : 'overview';
 
@@ -4918,12 +5312,18 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
     // Items moderation queue (inline in admin panel)
     let itemsBody;
     try {
-      const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 20 });
-      if (list && list.length > 0) {
-        itemsBody = `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 50 });
+      const itemFilter = state.adminItemFilter || 'all';
+      const filteredList = itemFilter === 'all' ? list : list.filter((it) => (it.moderation_state || 'active') === itemFilter);
+      const itemFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Item moderation filter">
+        ${[['all','All'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
+          `<button type="button" role="tab" aria-selected="${itemFilter===id}" data-act="admin-item-filter" data-filter="${id}">${label}</button>`).join('')}
+      </div>`;
+      if (filteredList && filteredList.length > 0) {
+        itemsBody = `${itemFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
           <th>ID</th><th>Type</th><th>Category</th><th>Title</th><th>Location</th><th>Event Date</th><th>Submitted</th><th>Reporter</th><th>Status</th><th>Moderation State</th><th>Actions</th>
         </tr></thead><tbody>
-          ${list.map((it) => {
+          ${filteredList.map((it) => {
             const ms = it.moderation_state || 'active';
             const mc = ms === 'active' ? '<span class="chip chip-active">active</span>' :
                      ms === 'hidden' ? '<span class="chip chip-hidden">hidden</span>' :
@@ -4943,9 +5343,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
               </td>`;
           }).join('')}
         </tbody></table></div>
-        ${total > 20 ? `<div class="pagination">Showing 1-${Math.min(20, total)} of ${total} items</div>` : ''}`;
+        ${total > 50 ? `<div class="pagination">Showing 1-${Math.min(50, total)} of ${total} items</div>` : ''}`;
       } else {
-        itemsBody = emptyState('No items in moderation queue', 'No reports match the current filters.');
+        itemsBody = `${itemFilterBar}${emptyState('No items in moderation queue', 'No reports match the current filter.')}`;
       }
     } catch (e) {
       itemsBody = `<div class="error-state">Failed to load items moderation queue: ${esc(e.message || e)}</div>`;
@@ -5036,14 +5436,30 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 
     // Audit trail
     let auditBody;
+    const auditFilter = state.adminAuditFilter || 'all';
+    const auditMatch = (e) => {
+      const a = String(e.action || '').toLowerCase();
+      if (auditFilter === 'all') return true;
+      if (auditFilter === 'claim') return a.includes('claim');
+      if (auditFilter === 'handover') return a.includes('handover') || a.includes('return');
+      if (auditFilter === 'role') return a.includes('role') || a.includes('user');
+      if (auditFilter === 'settings') return a.includes('setting');
+      if (auditFilter === 'link') return a.includes('link') || a.includes('revoke');
+      return true;
+    };
+    const filteredAudit = events.filter(auditMatch);
+    const auditFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Audit filter">
+      ${[['all','All'],['claim','Claims'],['handover','Handovers'],['role','Roles'],['settings','Settings'],['link','Links']].map(([id,label]) =>
+        `<button type="button" role="tab" aria-selected="${auditFilter===id}" data-act="admin-audit-filter" data-filter="${id}">${label}</button>`).join('')}
+    </div>`;
     if (events.length > 0) {
-      auditBody = `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      auditBody = `${auditFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
         <th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th>
       </tr></thead><tbody>
-        ${events.map((e) => `<tr>
+        ${filteredAudit.length ? filteredAudit.map((e) => `<tr>
           <td>${esc(fmtDate(e.createdAt))}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td>
           <td>${esc(e.targetType || '—')}${e.targetId ? ' #' + e.targetId : ''}</td><td>${esc(e.detail || '—')}</td>
-        </tr>`).join('')}
+        </tr>`).join('') : `<tr><td colspan="5">${emptyState('No actions match this filter', 'Try another filter.')}</td></tr>`}
       </tbody></table></div>`;
     } else {
       auditBody = emptyState('No recorded actions yet', 'Moderation, role changes, handovers, and settings edits will appear here.');
@@ -5053,9 +5469,9 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
       overview: panel('overview', 'Overview', overviewBody),
       items: panel('items', 'Items / Moderation', itemsBody),
       claims: panel('claims', 'Claims', claimsBody),
-      handover: panel('handover', 'Handovers', `<p class="fine-print">Handover management is available in the Control Desk.</p><button type="button" data-act="desk-tab" data-tab="handover">Open Control Desk Handovers</button>`),
-      users: panel('users', 'Users and Roles', usersBody),
+      handovers: panel('handovers', 'Handovers', `<p class="fine-print">Handover management is available in the Control Desk.</p><button type="button" class="secondary" data-act="desk-tab" data-tab="handover">Open Control Desk Handovers</button>`),
       settings: panel('settings', 'Settings', settingsBody),
+      users: panel('users', 'Users & Roles', usersBody),
       audit: panel('audit', 'Audit', auditBody)
     };
 
@@ -5343,6 +5759,46 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
         state.deskTab = el.dataset.tab;
         if (el.dataset.filter) state.deskClaimFilter = el.dataset.filter;
         if (el.dataset.claimId) state.selectedClaimId = Number(el.dataset.claimId);
+        render();
+        return;
+      }
+      if (act === 'desk-item-filter') {
+        state.deskItemFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'desk-link-filter') {
+        state.deskLinkFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'desk-audit-filter') {
+        state.deskAuditFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-item-filter') {
+        state.adminItemFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-link-filter') {
+        state.adminLinkFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-audit-filter') {
+        state.adminAuditFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-manage-section') {
+        state.adminManageSection = el.dataset.section || 'items';
+        render();
+        return;
+      }
+      if (act === 'desk-manage-section') {
+        state.deskManageSection = el.dataset.section || 'claims';
         render();
         return;
       }

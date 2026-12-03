@@ -85,6 +85,16 @@
     reportPhotoUrl: null,
     deskTab: 'overview',
     deskClaimFilter: 'pending',
+    deskItemFilter: 'all',
+    deskLinkFilter: 'all',
+    deskAuditFilter: '',
+    adminTab: 'overview',
+    adminManageSection: 'items',
+    deskManageSection: 'claims',
+    adminClaimFilter: 'all',
+    adminItemFilter: 'all',
+    adminLinkFilter: 'all',
+    adminAuditFilter: '',
     selectedClaimId: null,
     claimsAll: [],
     viewMode: 'grid',
@@ -2109,13 +2119,15 @@
     const userRows = users ? users.users || [] : [];
     const settingRows = settings ? settings.settings || {} : {};
 
+    const tabMap = { manage: 'claims' };
+    const rawTab = tabMap[state.deskTab] || state.deskTab;
     const tabs = [
       ['overview', 'Overview'], ['claims', 'Claims'], ['handover', 'Handovers'],
       ['items', 'Items'], ['links', 'Guest links']
     ];
     if (admin) tabs.push(['users', 'Users'], ['settings', 'Settings']);
     tabs.push(['audit', 'Audit']);
-    const tab = tabs.some((t) => t[0] === state.deskTab) ? state.deskTab : 'overview';
+    const tab = tabs.some((t) => t[0] === rawTab) ? rawTab : 'overview';
 
     const tabBar = `<div class="desk-tabs" role="tablist" aria-label="Control Desk sections">
       ${tabs.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === tab}" data-act="desk-tab" data-tab="${id}">${esc(label)}</button>`).join('')}
@@ -2154,12 +2166,18 @@
     let itemsBody;
     if (admin) {
       try {
-        const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 20 });
-        if (list && list.length > 0) {
-          itemsBody = `<div class="table-wrap"><table class="admin-table"><thead><tr>
+        const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 50 });
+        const itemFilter = state.deskItemFilter || 'all';
+        const filteredList = itemFilter === 'all' ? list : list.filter((it) => (it.moderation_state || 'active') === itemFilter);
+        const itemFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Item moderation filter">
+          ${[['all','All'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
+            `<button type="button" role="tab" aria-selected="${itemFilter===id}" data-act="desk-item-filter" data-filter="${id}">${label}</button>`).join('')}
+        </div>`;
+        if (filteredList && filteredList.length > 0) {
+          itemsBody = `${itemFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
             <th>ID</th><th>Type</th><th>Category</th><th>Title</th><th>Location</th><th>Event Date</th><th>Submitted</th><th>Reporter</th><th>Status</th><th>Moderation State</th><th>Actions</th>
           </tr></thead><tbody>
-            ${list.map((it) => {
+            ${filteredList.map((it) => {
               const ms = it.moderation_state || 'active';
               const mc = ms === 'active' ? '<span class="chip chip-active">active</span>' :
                        ms === 'hidden' ? '<span class="chip chip-hidden">hidden</span>' :
@@ -2170,7 +2188,7 @@
               const safeReporter = it.reporter_id ? (it.reporter_email ? maskEmail(it.reporter_email) : `User #${it.reporter_id}`) : 'Guest';
               const reasonDisplay = it.moderation_reason ? `<div class="mod-reason">${esc(it.moderation_reason)}</div>` : '';
               return `<tr>
-                <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
+                <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}${reasonDisplay}</td>
                 <td>
                   ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
                   ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
@@ -2180,9 +2198,9 @@
                 </td>`;
             }).join('')}
           </tbody></table></div>
-          ${total > 20 ? `<div class="pagination">Showing 1-${Math.min(20, total)} of ${total} items</div>` : ''}`;
+          ${total > 50 ? `<div class="pagination">Showing 1-${Math.min(50, total)} of ${total} items</div>` : ''}`;
         } else {
-          itemsBody = emptyState('No items in moderation queue', 'No reports match the current filters.');
+          itemsBody = `${itemFilterBar}${emptyState('No items in moderation queue', 'No reports match the current filter.')}`;
         }
       } catch (e) {
         itemsBody = `<div class="error-state">Failed to load items moderation queue: ${esc(e.message || e)}</div>`;
@@ -2199,11 +2217,22 @@
       ? '<button type="button" class="secondary" data-act="archive">Archive expired listings</button>'
       : '<p class="fine-print">Only an admin can archive expired listings.</p>';
 
+    const linkFilter = state.deskLinkFilter || 'all';
+    const filteredLinks = linkRows.filter((l) => {
+      if (linkFilter === 'active') return !l.revoked;
+      if (linkFilter === 'revoked') return l.revoked;
+      if (linkFilter === 'verified') return l.verified;
+      return true;
+    });
+    const linkFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Link filter">
+      ${[['all','All'],['active','Active'],['revoked','Revoked'],['verified','Verified']].map(([id,label]) =>
+        `<button type="button" role="tab" aria-selected="${linkFilter===id}" data-act="desk-link-filter" data-filter="${id}">${label}</button>`).join('')}
+    </div>`;
     const linksBody = linkRows.length
-      ? `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      ? `${linkFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
           <th>Item</th><th>Link</th><th>Contact</th><th>Verified</th><th>Claim</th><th>Status</th><th>Created</th><th></th>
         </tr></thead><tbody>
-        ${linkRows.map((l) => `<tr>
+        ${filteredLinks.length ? filteredLinks.map((l) => `<tr>
           <td>${esc(l.itemTitle)}</td>
           <td>${esc(l.purpose)}</td>
           <td>${esc(l.email || 'Not supplied')}</td>
@@ -2212,7 +2241,7 @@
           <td>${l.revoked ? '<span class="chip chip-returned">Revoked</span>' : '<span class="chip chip-approved">Active</span>'}</td>
           <td>${esc(fmtDate(l.createdAt))}</td>
           <td>${l.revoked ? '<span class="fine-print">Off</span>' : `<button type="button" class="secondary" data-act="admin-revoke" data-id="${l.id}">Revoke</button>`}</td>
-        </tr>`).join('')}
+        </tr>`).join('') : `<tr><td colspan="8">${emptyState('No links match this filter', 'Try another filter.')}</td></tr>`}
         </tbody></table></div>`
       : emptyState('No private links yet', 'Guest report and claim links will be listed here without their secrets.');
 
@@ -2246,17 +2275,33 @@
       <p class="fine-print">These values appear on the public Help page and, if set, above the home board. Nothing is invented by FindU.</p>
     </form>`;
 
+    const auditFilter = state.deskAuditFilter || 'all';
+    const auditMatch = (e) => {
+      const a = String(e.action || '').toLowerCase();
+      if (auditFilter === 'all') return true;
+      if (auditFilter === 'claim') return a.includes('claim');
+      if (auditFilter === 'handover') return a.includes('handover') || a.includes('return');
+      if (auditFilter === 'role') return a.includes('role') || a.includes('user');
+      if (auditFilter === 'settings') return a.includes('setting');
+      if (auditFilter === 'link') return a.includes('link') || a.includes('revoke');
+      return true;
+    };
+    const filteredAudit = events.filter(auditMatch);
+    const auditFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Audit filter">
+      ${[['all','All'],['claim','Claims'],['handover','Handovers'],['role','Roles'],['settings','Settings'],['link','Links']].map(([id,label]) =>
+        `<button type="button" role="tab" aria-selected="${auditFilter===id}" data-act="desk-audit-filter" data-filter="${id}">${label}</button>`).join('')}
+    </div>`;
     const auditBody = events.length
-      ? `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      ? `${auditFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
           <th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th>
         </tr></thead><tbody>
-        ${events.map((e) => `<tr>
+        ${filteredAudit.length ? filteredAudit.map((e) => `<tr>
           <td>${esc(fmtDate(e.createdAt))}</td>
           <td>${esc(e.actor)}</td>
           <td>${esc(e.action)}</td>
           <td>${esc(e.targetType || '—')}${e.targetId ? ' #' + e.targetId : ''}</td>
           <td>${esc(e.detail || '—')}</td>
-        </tr>`).join('')}
+        </tr>`).join('') : `<tr><td colspan="5">${emptyState('No actions match this filter', 'Try another filter.')}</td></tr>`}
         </tbody></table></div>`
       : emptyState('No recorded actions yet', 'Decisions, handovers, role changes and settings edits will appear here.');
 
@@ -2317,20 +2362,22 @@
         ${admin ? '<button type="button" class="secondary" data-act="desk-tab" data-tab="settings">Desk settings</button>' : ''}
       </div>`;
 
+    const panels = {
+      overview: panel('overview', 'Overview', overviewBody),
+      claims: panel('claims', 'Claims', claimsBody),
+      handover: panel('handover', 'Handovers', approvedCards),
+      items: panel('items', 'Items', `${itemsBody}<div class="button-row">${archiveControl}</div>`),
+      links: panel('links', 'Guest links', linksBody),
+      ...(admin ? { users: panel('users', 'Users & Roles', usersBody), settings: panel('settings', 'Settings', settingsBody) } : {}),
+      audit: panel('audit', 'Audit', auditBody)
+    };
     return `<section class="panel">
       ${crumbs([{ label: 'Home', go: 'home' }, 'Staff desk'])}
       <p class="eyebrow">Queue review</p><h1>Staff desk</h1>
       <p class="lede">One place to review proof, record handover, manage private links, and keep desk details accurate.</p>
       ${tabBar}
     </section>
-    ${panel('overview', 'Overview', overviewBody)}
-    ${panel('claims', 'Private claim review', claimsBody)}
-    ${panel('handover', 'Handover queue', approvedCards)}
-    ${panel('items', 'Items and archive', `${itemsBody}<div class="button-row">${archiveControl}</div>`)}
-    ${panel('links', 'Private guest links', linksBody)}
-    ${admin ? panel('users', 'Users and roles', usersBody) : ''}
-    ${admin ? panel('settings', 'Desk settings', settingsBody) : ''}
-    ${panel('audit', 'Audit trail', auditBody)}`;
+    ${Object.values(panels).join('')}`;
   }
 
   // ---------- Admin panel view
@@ -2364,8 +2411,7 @@
 
     const tabs = [
       ['overview', 'Overview'], ['items', 'Items / Moderation'], ['claims', 'Claims'],
-      ['handover', 'Handovers'], ['users', 'Users and Roles'], ['settings', 'Settings'],
-      ['audit', 'Audit']
+      ['handovers', 'Handovers'], ['settings', 'Settings'], ['users', 'Users & Roles'], ['audit', 'Audit']
     ];
     const tab = tabs.some((t) => t[0] === state.adminTab) ? state.adminTab : 'overview';
 
@@ -2401,12 +2447,18 @@
     // Items moderation queue (inline in admin panel)
     let itemsBody;
     try {
-      const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 20 });
-      if (list && list.length > 0) {
-        itemsBody = `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 50 });
+      const itemFilter = state.adminItemFilter || 'all';
+      const filteredList = itemFilter === 'all' ? list : list.filter((it) => (it.moderation_state || 'active') === itemFilter);
+      const itemFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Item moderation filter">
+        ${[['all','All'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
+          `<button type="button" role="tab" aria-selected="${itemFilter===id}" data-act="admin-item-filter" data-filter="${id}">${label}</button>`).join('')}
+      </div>`;
+      if (filteredList && filteredList.length > 0) {
+        itemsBody = `${itemFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
           <th>ID</th><th>Type</th><th>Category</th><th>Title</th><th>Location</th><th>Event Date</th><th>Submitted</th><th>Reporter</th><th>Status</th><th>Moderation State</th><th>Actions</th>
         </tr></thead><tbody>
-          ${list.map((it) => {
+          ${filteredList.map((it) => {
             const ms = it.moderation_state || 'active';
             const mc = ms === 'active' ? '<span class="chip chip-active">active</span>' :
                      ms === 'hidden' ? '<span class="chip chip-hidden">hidden</span>' :
@@ -2426,9 +2478,9 @@
               </td>`;
           }).join('')}
         </tbody></table></div>
-        ${total > 20 ? `<div class="pagination">Showing 1-${Math.min(20, total)} of ${total} items</div>` : ''}`;
+        ${total > 50 ? `<div class="pagination">Showing 1-${Math.min(50, total)} of ${total} items</div>` : ''}`;
       } else {
-        itemsBody = emptyState('No items in moderation queue', 'No reports match the current filters.');
+        itemsBody = `${itemFilterBar}${emptyState('No items in moderation queue', 'No reports match the current filter.')}`;
       }
     } catch (e) {
       itemsBody = `<div class="error-state">Failed to load items moderation queue: ${esc(e.message || e)}</div>`;
@@ -2519,14 +2571,30 @@
 
     // Audit trail
     let auditBody;
+    const auditFilter = state.adminAuditFilter || 'all';
+    const auditMatch = (e) => {
+      const a = String(e.action || '').toLowerCase();
+      if (auditFilter === 'all') return true;
+      if (auditFilter === 'claim') return a.includes('claim');
+      if (auditFilter === 'handover') return a.includes('handover') || a.includes('return');
+      if (auditFilter === 'role') return a.includes('role') || a.includes('user');
+      if (auditFilter === 'settings') return a.includes('setting');
+      if (auditFilter === 'link') return a.includes('link') || a.includes('revoke');
+      return true;
+    };
+    const filteredAudit = events.filter(auditMatch);
+    const auditFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Audit filter">
+      ${[['all','All'],['claim','Claims'],['handover','Handovers'],['role','Roles'],['settings','Settings'],['link','Links']].map(([id,label]) =>
+        `<button type="button" role="tab" aria-selected="${auditFilter===id}" data-act="admin-audit-filter" data-filter="${id}">${label}</button>`).join('')}
+    </div>`;
     if (events.length > 0) {
-      auditBody = `<div class="table-wrap"><table class="admin-table"><thead><tr>
+      auditBody = `${auditFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
         <th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th>
       </tr></thead><tbody>
-        ${events.map((e) => `<tr>
+        ${filteredAudit.length ? filteredAudit.map((e) => `<tr>
           <td>${esc(fmtDate(e.createdAt))}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td>
           <td>${esc(e.targetType || '—')}${e.targetId ? ' #' + e.targetId : ''}</td><td>${esc(e.detail || '—')}</td>
-        </tr>`).join('')}
+        </tr>`).join('') : `<tr><td colspan="5">${emptyState('No actions match this filter', 'Try another filter.')}</td></tr>`}
       </tbody></table></div>`;
     } else {
       auditBody = emptyState('No recorded actions yet', 'Moderation, role changes, handovers, and settings edits will appear here.');
@@ -2536,9 +2604,9 @@
       overview: panel('overview', 'Overview', overviewBody),
       items: panel('items', 'Items / Moderation', itemsBody),
       claims: panel('claims', 'Claims', claimsBody),
-      handover: panel('handover', 'Handovers', `<p class="fine-print">Handover management is available in the Control Desk.</p><button type="button" data-act="desk-tab" data-tab="handover">Open Control Desk Handovers</button>`),
-      users: panel('users', 'Users and Roles', usersBody),
+      handovers: panel('handovers', 'Handovers', `<p class="fine-print">Handover management is available in the Control Desk.</p><button type="button" class="secondary" data-act="desk-tab" data-tab="handover">Open Control Desk Handovers</button>`),
       settings: panel('settings', 'Settings', settingsBody),
+      users: panel('users', 'Users & Roles', usersBody),
       audit: panel('audit', 'Audit', auditBody)
     };
 
@@ -2826,6 +2894,46 @@
         state.deskTab = el.dataset.tab;
         if (el.dataset.filter) state.deskClaimFilter = el.dataset.filter;
         if (el.dataset.claimId) state.selectedClaimId = Number(el.dataset.claimId);
+        render();
+        return;
+      }
+      if (act === 'desk-item-filter') {
+        state.deskItemFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'desk-link-filter') {
+        state.deskLinkFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'desk-audit-filter') {
+        state.deskAuditFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-item-filter') {
+        state.adminItemFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-link-filter') {
+        state.adminLinkFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-audit-filter') {
+        state.adminAuditFilter = el.dataset.filter || 'all';
+        render();
+        return;
+      }
+      if (act === 'admin-manage-section') {
+        state.adminManageSection = el.dataset.section || 'items';
+        render();
+        return;
+      }
+      if (act === 'desk-manage-section') {
+        state.deskManageSection = el.dataset.section || 'claims';
         render();
         return;
       }
