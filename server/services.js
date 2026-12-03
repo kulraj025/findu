@@ -47,6 +47,7 @@ async function shapeItem(row, user, matchReasons = []) {
     eventDate: row.event_date,
     photoUrl: photoUrl(row),
     status: row.status,
+    moderationState: row.moderation_state || 'active',
     createdAt: row.created_at,
     demo: Boolean(row.is_demo),
     mine: row.reporter_id === user.id,

@@ -191,9 +191,20 @@
 
   function fmtDate(value) {
     if (!value) return 'Date not given';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString();
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+      if (m) return fmtDate(new Date(Number(m[1]), Number(m[2])-1, Number(m[3])));
+      return String(value);
+    }
+    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function fmtDateTime(value) {
+    if (!value) return 'Date not given';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return fmtDate(value);
+    return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   }
 
   function ageText(value) {
@@ -1292,7 +1303,7 @@
             <dl class="fact-list">
               <div><dt>Where</dt><dd>${esc(item.location)}</dd></div>
               <div><dt>When</dt><dd>${fmtDate(item.eventDate)}</dd></div>
-              <div><dt>Reported</dt><dd>${fmtDate(item.createdAt)}</dd></div>
+              <div><dt>Reported</dt><dd>${fmtDateTime(item.createdAt)}</dd></div>
             </dl>
           </section>
           ${proofCard}
@@ -1678,7 +1689,7 @@
         : messageBox('Email-free report', 'No email was added. Updates will appear only on this page.', 'info');
 
     const updates = data.updates && data.updates.length
-      ? `<ol class="updates">${data.updates.map((n) => `<li class="${n.read ? '' : 'unread'}"><p>${esc(n.message)}</p><time>${fmtDate(n.createdAt)}</time></li>`).join('')}</ol>`
+      ? `<ol class="updates">${data.updates.map((n) => `<li class="${n.read ? '' : 'unread'}"><p>${esc(n.message)}</p><time>${fmtDateTime(n.createdAt)}</time></li>`).join('')}</ol>`
       : emptyState('No updates yet', 'Status changes for this report or claim will appear here.');
 
     const claimStatus = data.claim
@@ -1764,7 +1775,7 @@
       return `<section class="panel">${messageBox('Alerts unavailable', err.message, 'warning')}<button type="button" data-act="retry">Try again</button></section>`;
     }
     const list = data.notifications.length
-      ? `<ol class="updates">${data.notifications.map((n) => `<li class="${n.read ? '' : 'unread'}"><p>${esc(n.message)}</p><div class="button-row"><button type="button" class="text-link" data-go="detail" data-id="${n.itemId}">View item ${icon('arrow')}</button><time>${fmtDate(n.createdAt)}</time></div></li>`).join('')}</ol>`
+      ? `<ol class="updates">${data.notifications.map((n) => `<li class="${n.read ? '' : 'unread'}"><p>${esc(n.message)}</p><div class="button-row"><button type="button" class="text-link" data-go="detail" data-id="${n.itemId}">View item ${icon('arrow')}</button><time>${fmtDateTime(n.createdAt)}</time></div></li>`).join('')}</ol>`
       : emptyState('No alerts yet', 'Status changes about your claims and reports will appear here.');
     return `<section class="panel wide-panel">
       ${crumbs([{ label: 'Home', go: 'home' }, 'Alerts'])}
@@ -1834,7 +1845,7 @@
           <div class="item-tags">${claimChip(c.decision)}</div>
           <h3><button type="button" data-go="detail" data-id="${c.itemId}">${esc(c.itemTitle)}</button></h3>
           <p class="claim-status">${esc(c.message || 'Claim submitted')}</p>
-          <time>Submitted ${fmtDate(c.createdAt)}</time>
+          <time>Submitted ${fmtDateTime(c.createdAt)}</time>
         </article>`).join('')}</div>`
       : emptyState('No claims yet', 'When you claim a found item, its real status will appear here.',
         '<button type="button" data-go="search">Browse found items</button>');
@@ -1922,7 +1933,7 @@
       <article>${lock}<p class="eyebrow">Behind the desk</p><h2>Not shown publicly</h2>
         <p>Reporter names, email addresses, phone numbers, proof answers, claim details, and staff notes are not part of public listings.</p>
       </article>
-      <article>${lock}<p class="eyebrow">Guest links</p><h2>Private and revocable</h2>
+      <article>${lock}<p class="eyebrow">Guest Access Links</p><h2>Private and revocable</h2>
         <p>A guest report or claim gives a long random link. Only a hash is stored on the server. Revoking the link turns off that page and its updates.</p>
       </article>
       <article>${lock}<p class="eyebrow">Updates</p><h2>What email is used for</h2>
@@ -2032,7 +2043,7 @@
   function deskQueue(claims, selectedId) {
     if (!claims.length) return emptyState('No claims in this view', 'Verified claims will appear here for review.');
     return `<div class="table-wrap"><table class="admin-table claim-queue"><thead><tr>
-      <th>ID</th><th>Item</th><th>Status</th><th>Claimant</th><th>Matched score</th><th>Age</th>
+      <th>ID</th><th>Item</th><th>Status</th><th>Claimant</th><th>Answer match</th><th>Age</th>
     </tr></thead><tbody>${claims.map((c) => `<tr class="${c.id === selectedId ? 'selected' : ''}">
       <td>#${esc(c.id)}</td>
       <td><button type="button" class="text-link" data-act="select-claim" data-id="${c.id}">${esc(c.itemTitle)}</button></td>
@@ -2047,25 +2058,33 @@
     if (!c) return emptyState('Select a claim', 'Choose a row in the queue to compare answers.');
     const claimantAnswer = clean(c.answer) || 'No answer recorded';
     const expectedAnswer = clean(c.expectedAnswer) || 'No expected answer recorded';
+    const match = !!c.answerMatches;
+    const recommendation = match
+      ? { label: 'Ready for staff decision', text: 'The claimant answer matches the expected answer. Review and approve or reject based on policy.' }
+      : { label: 'Manual review required', text: 'The claimant answer does not match the expected answer. Approving requires an override reason.' };
     return `<div class="claim-review" data-claim-id="${c.id}">
-      <div class="review-head"><h3>${esc(c.itemTitle)} · claim #${esc(c.id)}</h3>${claimChip(c.decision)}</div>
-      <p class="fine-print">Submitted ${esc(fmtDate(c.createdAt))} · ${c.claimVerified ? 'Verified' : 'Not verified'} · ${esc(c.claimant ? c.claimant.email : '')}</p>
+      <div class="review-head"><h3>${esc(c.itemTitle)} · Claim #${esc(c.id)}</h3>${claimChip(c.decision)}</div>
+      <p class="fine-print">Submitted ${esc(fmtDateTime(c.createdAt))} · ${c.claimVerified ? 'Email verified' : 'Not verified'} · ${esc(c.claimant ? c.claimant.email : 'No email')}</p>
+      <div class="message-box ${match ? 'success' : 'warning'}" style="margin:12px 0">
+        <p class="box-title">Answer match: ${match ? 'Matches' : 'Does not match'}</p>
+        <p><b>${esc(recommendation.label)}.</b> ${esc(recommendation.text)}</p>
+      </div>
       <div class="compare-grid">
-        <div class="compare-col${c.answerMatches ? ' match' : ' mismatch'}">
+        <div class="compare-col${match ? ' match' : ' mismatch'}">
           <p class="eyebrow">Claimant answer</p><p class="compare-answer">${esc(claimantAnswer)}</p>
-          <span class="chip ${c.answerMatches ? 'chip-approved' : 'chip-returned'}">${c.answerMatches ? 'Matches' : 'Does not match'}</span>
+          <span class="chip ${match ? 'chip-approved' : 'chip-returned'}">${match ? 'Matches expected answer' : 'Does not match expected answer'}</span>
         </div>
         <div class="compare-col">
-          <p class="eyebrow">Expected answer</p><p class="compare-answer">${esc(expectedAnswer)}</p>
-          <span class="fine-print">Staff-only comparison</span>
+          <p class="eyebrow">Expected answer (staff only)</p><p class="compare-answer">${esc(expectedAnswer)}</p>
+          <span class="fine-print">Compare carefully before deciding.</span>
         </div>
       </div>
-      ${!c.answerMatches ? '<label class="field"><span class="field-label">Override reason (required to approve anyway)</span><input class="review-override" maxlength="200" autocomplete="off"></label>' : ''}
-      <label class="field"><span class="field-label">Rejection reason (required if rejecting)</span><input class="review-reason" maxlength="200" autocomplete="off"></label>
+      ${!match ? '<label class="field"><span class="field-label">Override reason (required to approve anyway)</span><input class="review-override" maxlength="200" autocomplete="off" placeholder="Explain why this claim should be approved despite mismatch"></label>' : ''}
+      <label class="field"><span class="field-label">Rejection reason (required if rejecting)</span><input class="review-reason" maxlength="200" autocomplete="off" placeholder="Reason recorded for staff/audit"></label>
       <div class="sticky-actions">
-        <button type="button" data-act="decide" data-decision="approve" data-id="${c.id}"${c.decision !== 'pending' ? ' disabled' : ''}>${icon('check')}<span class="btn-label">Approve</span></button>
-        <button type="button" class="secondary" data-act="decide" data-decision="reject" data-id="${c.id}"${c.decision !== 'pending' ? ' disabled' : ''}>${icon('close')}<span class="btn-label">Reject</span></button>
-        <span class="fine-print">Shortcuts: A approve · R reject (when this tab has focus and no field is being edited).</span>
+        <button type="button" data-act="decide" data-decision="approve" data-id="${c.id}"${c.decision !== 'pending' ? ' disabled' : ''}>${icon('check')}<span class="btn-label">Approve claim</span></button>
+        <button type="button" class="secondary danger-btn" data-act="decide" data-decision="reject" data-id="${c.id}"${c.decision !== 'pending' ? ' disabled' : ''}>${icon('close')}<span class="btn-label">Reject claim</span></button>
+        <span class="fine-print">Decision is recorded with actor and timestamp.</span>
       </div>
     </div>`;
   }
@@ -2124,7 +2143,7 @@
     const rawTab = tabMap[state.deskTab] || state.deskTab;
     const tabs = [
       ['overview', 'Overview'], ['claims', 'Claims'], ['handover', 'Handovers'],
-      ['items', 'Items'], ['links', 'Guest links']
+      ['items', 'Items'], ['links', 'Guest Access Links']
     ];
     if (admin) tabs.push(['users', 'Users'], ['settings', 'Settings']);
     tabs.push(['audit', 'Audit']);
@@ -2136,9 +2155,20 @@
     const panel = (id, _title, body) => `<section class="desk-panel" id="desk-${id}" role="tabpanel"${id === tab ? '' : ' hidden'}>${body}</section>`;
 
     const filters = [['pending', 'Under review'], ['approved', 'Approved'], ['rejected', 'Not approved'], ['all', 'All']];
-    const filteredClaims = state.deskClaimFilter === 'all'
+    const filteredClaims = (state.deskClaimFilter === 'all'
       ? all
-      : all.filter((c) => c.decision === state.deskClaimFilter);
+      : all.filter((c) => c.decision === state.deskClaimFilter))
+      .slice()
+      .sort((a,b) => {
+        const order = { pending: 0, approved: 1, rejected: 2 };
+        const da = order[a.decision] ?? 3, db = order[b.decision] ?? 3;
+        if (da !== db) return da - db;
+        if (a.decision === 'pending') {
+          if (Boolean(a.answerMatches) !== Boolean(b.answerMatches)) return a.answerMatches ? 1 : -1;
+          return new Date(a.createdAt) - new Date(b.createdAt);
+        }
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      });
     const selected = filteredClaims.find((c) => c.id === state.selectedClaimId) || filteredClaims[0] || null;
     state.selectedClaimId = selected ? selected.id : null;
     const claimsBody = `<div class="desk-filter-tabs" role="tablist" aria-label="Claim status">
@@ -2152,66 +2182,64 @@
           <button type="button" class="secondary small" data-act="claim-reject" data-id="${selected?.id || ''}" title="Reject claim">Reject</button>
         </div>` : ''}`;
 
-    const approvedCards = approvedClaims.length
-      ? approvedClaims.map((c) => `<article class="handover-card">
-          <div class="review-head"><h3>${esc(c.itemTitle)}</h3>${claimChip('approved')}</div>
+    const approvedSorted = approvedClaims.slice().sort((a,b) => {
+      if (Boolean(a.handedOver) !== Boolean(b.handedOver)) return a.handedOver ? 1 : -1;
+      return a.handedOver ? (new Date(b.createdAt)-new Date(a.createdAt)) : (new Date(a.createdAt)-new Date(b.createdAt));
+    });
+    const approvedCards = approvedSorted.length
+      ? approvedSorted.map((c) => `<article class="handover-card">
+          <div class="review-head"><h3>${esc(c.itemTitle)}</h3>${c.handedOver ? '<span class="chip chip-approved">Completed</span>' : '<span class="chip chip-review">Pending handover</span>'}</div>
           <p><b>Claimant:</b> ${esc(c.claimant ? c.claimant.name : '')}</p>
+          <p class="fine-print">Submitted ${esc(fmtDateTime(c.createdAt))}</p>
           ${c.handedOver
             ? '<p>Handover recorded. Case closed.</p>'
             : `<button type="button" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">${icon('check')}<span class="btn-label">Record handover</span></button>`}
         </article>`).join('')
       : emptyState('No approved claims', 'Approved claims waiting for handover will appear here.');
 
-    // Admin moderation queue for Items.
+    // Admin moderation queue for Items. Visible to both staff and admin.
     let itemsBody;
-    if (admin) {
-      try {
-        const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 50 });
-        const itemFilter = state.deskItemFilter || 'all';
-        const filteredList = itemFilter === 'all' ? list : list.filter((it) => (it.moderation_state || 'active') === itemFilter);
-        const itemFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Item moderation filter">
-          ${[['all','All'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
-            `<button type="button" role="tab" aria-selected="${itemFilter===id}" data-act="desk-item-filter" data-filter="${id}">${label}</button>`).join('')}
-        </div>`;
-        if (filteredList && filteredList.length > 0) {
-          itemsBody = `${itemFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
-            <th>ID</th><th>Type</th><th>Category</th><th>Title</th><th>Location</th><th>Event Date</th><th>Submitted</th><th>Reporter</th><th>Status</th><th>Moderation State</th><th>Actions</th>
-          </tr></thead><tbody>
-            ${filteredList.map((it) => {
-              const ms = it.moderation_state || 'active';
-              const mc = ms === 'active' ? '<span class="chip chip-active">active</span>' :
-                       ms === 'hidden' ? '<span class="chip chip-hidden">hidden</span>' :
-                       ms === 'archived' ? '<span class="chip chip-archived">archived</span>' :
-                       ms === 'removed' ? '<span class="chip chip-removed">removed</span>' : ms;
-              const statusChipVal = statusChip(it.status);
-              const typeBadge = it.type === 'lost' ? '<span class="chip chip-lost">lost</span>' : '<span class="chip chip-found">found</span>';
-              const safeReporter = it.reporter_id ? (it.reporter_email ? maskEmail(it.reporter_email) : `User #${it.reporter_id}`) : 'Guest';
-              const reasonDisplay = it.moderation_reason ? `<div class="mod-reason">${esc(it.moderation_reason)}</div>` : '';
-              return `<tr>
-                <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}${reasonDisplay}</td>
-                <td>
-                  ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
-                  ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
-                  ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''}
-                  ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''}
-                  ${ms !== 'active' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
-                </td>`;
-            }).join('')}
-          </tbody></table></div>
-          ${total > 50 ? `<div class="pagination">Showing 1-${Math.min(50, total)} of ${total} items</div>` : ''}`;
-        } else {
-          itemsBody = `${itemFilterBar}${emptyState('No items in moderation queue', 'No reports match the current filter.')}`;
-        }
-      } catch (e) {
-        itemsBody = `<div class="error-state">Failed to load items moderation queue: ${esc(e.message || e)}</div>`;
+    try {
+      const { items: list, total } = await api('/api/admin/items', { page: 1, pageSize: 50 });
+      const itemFilter = state.deskItemFilter || 'all';
+      const filteredList = itemFilter === 'all' ? list : list.filter((it) => (it.moderation_state || 'active') === itemFilter);
+      const itemFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Item moderation filter">
+        ${[['all','All'],['pending','Pending verification'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
+          `<button type="button" role="tab" aria-selected="${itemFilter===id}" data-act="desk-item-filter" data-filter="${id}">${label}</button>`).join('')}
+      </div>`;
+      if (filteredList && filteredList.length > 0) {
+        itemsBody = `${itemFilterBar}<div class="table-wrap"><table class="admin-table"><thead><tr>
+          <th>ID</th><th>Type</th><th>Category</th><th>Title</th><th>Location</th><th>Event Date</th><th>Submitted</th><th>Reporter</th><th>Status</th><th>Moderation State</th><th>Actions</th>
+        </tr></thead><tbody>
+          ${filteredList.map((it) => {
+            const ms = it.moderation_state || 'active';
+            const mc = ms === 'active' ? '<span class="chip chip-active">active</span>' :
+                     ms === 'pending' ? '<span class="chip chip-pending">Pending verification</span>' :
+                     ms === 'hidden' ? '<span class="chip chip-hidden">hidden</span>' :
+                     ms === 'archived' ? '<span class="chip chip-archived">archived</span>' :
+                     ms === 'removed' ? '<span class="chip chip-removed">removed</span>' : ms;
+            const statusChipVal = statusChip(it.status);
+            const typeBadge = it.type === 'lost' ? '<span class="chip chip-lost">lost</span>' : '<span class="chip chip-found">found</span>';
+            const safeReporter = it.reporter_id ? (it.reporter_email ? maskEmail(it.reporter_email) : `User #${it.reporter_id}`) : 'Guest';
+            const reasonDisplay = it.moderation_reason ? `<div class="mod-reason">${esc(it.moderation_reason)}</div>` : '';
+            return `<tr>
+              <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDateTime(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}${reasonDisplay}</td>
+              <td>
+                ${ms === 'pending' ? `<button type="button" class="secondary small" data-act="item-verify" data-id="${it.id}" title="Verify and publish to public Browse">Verify and publish</button>` : ''}
+                ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
+                ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
+                ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''}
+                ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''}
+                ${ms !== 'active' && ms !== 'pending' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
+              </td>`;
+          }).join('')}
+        </tbody></table></div>
+        ${total > 50 ? `<div class="pagination">Showing 1-${Math.min(50, total)} of ${total} items</div>` : ''}`;
+      } else {
+        itemsBody = `${itemFilterBar}${emptyState('No items in moderation queue', 'No reports match the current filter.')}`;
       }
-    } else {
-      const statusRows = Object.entries(byStatus).sort(([a], [b]) => a.localeCompare(b));
-      itemsBody = statusRows.length
-        ? `<div class="table-wrap"><table class="admin-table"><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody>
-            ${statusRows.map(([status, n]) => `<tr><td>${statusChip(status)}</td><td>${n}</td></tr>`).join('')}
-          </tbody></table></div>`
-        : emptyState('No items yet', 'Listings will appear here as people report them.');
+    } catch (e) {
+      itemsBody = `<div class="error-state">Failed to load items moderation queue: ${esc(e.message || e)}</div>`;
     }
     const archiveControl = admin
       ? '<button type="button" class="secondary" data-act="archive">Archive expired listings</button>'
@@ -2239,7 +2267,7 @@
           <td>${l.verified ? 'Yes' : 'No'}</td>
           <td>${esc(l.claimDecision || '—')}</td>
           <td>${l.revoked ? '<span class="chip chip-returned">Revoked</span>' : '<span class="chip chip-approved">Active</span>'}</td>
-          <td>${esc(fmtDate(l.createdAt))}</td>
+          <td>${esc(fmtDateTime(l.createdAt))}</td>
           <td>${l.revoked ? '<span class="fine-print">Off</span>' : `<button type="button" class="secondary" data-act="admin-revoke" data-id="${l.id}">Revoke</button>`}</td>
         </tr>`).join('') : `<tr><td colspan="8">${emptyState('No links match this filter', 'Try another filter.')}</td></tr>`}
         </tbody></table></div>`
@@ -2296,7 +2324,7 @@
           <th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th>
         </tr></thead><tbody>
         ${filteredAudit.length ? filteredAudit.map((e) => `<tr>
-          <td>${esc(fmtDate(e.createdAt))}</td>
+          <td>${esc(fmtDateTime(e.createdAt))}</td>
           <td>${esc(e.actor)}</td>
           <td>${esc(e.action)}</td>
           <td>${esc(e.targetType || '—')}${e.targetId ? ' #' + e.targetId : ''}</td>
@@ -2308,7 +2336,7 @@
     const attentionQueue = (rows, action) => rows.length
       ? `<ul class="attention-list">${rows.slice(0, 5).map((c) => `
           <li>
-            <span><b>${esc(c.itemTitle)}</b><small>Claim #${c.id} · ${esc(c.claimant && c.claimant.name ? c.claimant.name : 'Signed-in claimant')} · ${esc(fmtDate(c.createdAt))}</small></span>
+            <span><b>${esc(c.itemTitle)}</b><small>Claim #${c.id} · ${esc(c.claimant && c.claimant.name ? c.claimant.name : 'Signed-in claimant')} · ${esc(fmtDateTime(c.createdAt))}</small></span>
             ${action(c)}
           </li>`).join('')}</ul>`
       : '<p class="fine-print">Nothing in this queue.</p>';
@@ -2367,7 +2395,7 @@
       claims: panel('claims', 'Claims', claimsBody),
       handover: panel('handover', 'Handovers', approvedCards),
       items: panel('items', 'Items', `${itemsBody}<div class="button-row">${archiveControl}</div>`),
-      links: panel('links', 'Guest links', linksBody),
+      links: panel('links', 'Guest Access Links', linksBody),
       ...(admin ? { users: panel('users', 'Users & Roles', usersBody), settings: panel('settings', 'Settings', settingsBody) } : {}),
       audit: panel('audit', 'Audit', auditBody)
     };
@@ -2432,7 +2460,7 @@
         ${statCard('Pending handovers', stats.pendingHandovers, 'admin-tab', 'handovers')}
       </div>
       <div class="attention-grid">
-        <section><h3>Needs attention</h3>
+        <section><h3>Resolution Center</h3><p class="fine-print">Priority work that needs action now.</p>
           <ul class="attention-list">
             ${stats.pendingClaims > 0 ? `<li><span><b>${stats.pendingClaims} claim(s)</b> awaiting review</span><button type="button" class="secondary small" data-act="admin-tab" data-tab="claims">Review</button></li>` : ''}
             ${stats.pendingHandovers > 0 ? `<li><span><b>${stats.pendingHandovers} handover(s)</b> pending</span><button type="button" class="secondary small" data-act="admin-tab" data-tab="handovers">View</button></li>` : ''}
@@ -2442,13 +2470,13 @@
         </section>
         <section><h3>Recent moderation actions</h3>
           ${stats.recentModeration && stats.recentModeration.length
-            ? `<ul class="attention-list">${stats.recentModeration.map((e) => `<li><span>${esc(e.actor)} · ${esc(e.action)} · #${e.targetId}</span><span class="fine-print">${esc(fmtDate(e.createdAt))}${e.detail ? ` · ${esc(e.detail)}` : ''}</span></li>`).join('')}</ul>`
+            ? `<ul class="attention-list">${stats.recentModeration.map((e) => `<li><span>${esc(e.actor)} · ${esc(e.action)} · #${e.targetId}</span><span class="fine-print">${esc(fmtDateTime(e.createdAt))}${e.detail ? ` · ${esc(e.detail)}` : ''}</span></li>`).join('')}</ul>`
             : '<p class="fine-print">No recent moderation actions.</p>'}</section>
       </div>
       <div class="attention-grid" style="margin-top:16px">
         <section><h3>Recent administrative actions</h3>
           ${stats.recentAdmin && stats.recentAdmin.length
-            ? `<ul class="attention-list">${stats.recentAdmin.map((e) => `<li><span>${esc(e.actor)} · ${esc(e.action)} · #${e.targetId}</span><span class="fine-print">${esc(fmtDate(e.createdAt))}${e.detail ? ` · ${esc(e.detail)}` : ''}</span></li>`).join('')}</ul>`
+            ? `<ul class="attention-list">${stats.recentAdmin.map((e) => `<li><span>${esc(e.actor)} · ${esc(e.action)} · #${e.targetId}</span><span class="fine-print">${esc(fmtDateTime(e.createdAt))}${e.detail ? ` · ${esc(e.detail)}` : ''}</span></li>`).join('')}</ul>`
             : '<p class="fine-print">No recent administrative actions.</p>'}</section>
       </div>`;
 
@@ -2459,7 +2487,7 @@
       const itemFilter = state.adminItemFilter || 'all';
       const filteredList = itemFilter === 'all' ? list : list.filter((it) => (it.moderation_state || 'active') === itemFilter);
       const itemFilterBar = `<div class="desk-filter-tabs" role="tablist" aria-label="Item moderation filter">
-        ${[['all','All'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
+        ${[['all','All'],['pending','Pending verification'],['active','Active'],['hidden','Hidden'],['archived','Archived'],['removed','Removed']].map(([id,label]) =>
           `<button type="button" role="tab" aria-selected="${itemFilter===id}" data-act="admin-item-filter" data-filter="${id}">${label}</button>`).join('')}
       </div>`;
       if (filteredList && filteredList.length > 0) {
@@ -2469,6 +2497,7 @@
           ${filteredList.map((it) => {
             const ms = it.moderation_state || 'active';
             const mc = ms === 'active' ? '<span class="chip chip-active">active</span>' :
+                     ms === 'pending' ? '<span class="chip chip-pending">Pending verification</span>' :
                      ms === 'hidden' ? '<span class="chip chip-hidden">hidden</span>' :
                      ms === 'archived' ? '<span class="chip chip-archived">archived</span>' :
                      ms === 'removed' ? '<span class="chip chip-removed">removed</span>' : ms;
@@ -2476,13 +2505,14 @@
             const typeBadge = it.type === 'lost' ? '<span class="chip chip-lost">lost</span>' : '<span class="chip chip-found">found</span>';
             const safeReporter = it.reporter_id ? (it.reporter_email ? maskEmail(it.reporter_email) : `User #${it.reporter_id}`) : 'Guest';
             return `<tr>
-              <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDate(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
+              <td>${it.id}</td><td>${typeBadge}</td><td>${esc(it.category)}</td><td>${esc(it.title)}</td><td>${esc(it.location || '-')}</td><td>${esc(it.event_date || '-')}</td><td>${fmtDateTime(it.created_at)}</td><td>${safeReporter}</td><td>${statusChipVal}</td><td>${mc}</td>
               <td>
+                ${ms === 'pending' ? `<button type="button" class="secondary small" data-act="item-verify" data-id="${it.id}" title="Verify and publish to public Browse">Verify and publish</button>` : ''}
                 ${ms === 'active' ? `<button type="button" class="secondary small" data-act="item-hide" data-id="${it.id}" title="Hide from public Browse">Hide</button>` : ''}
                 ${ms === 'hidden' ? `<button type="button" class="secondary small" data-act="item-unhide" data-id="${it.id}" title="Unhide to public Browse">Show</button>` : ''}
                 ${ms !== 'archived' ? `<button type="button" class="secondary small" data-act="item-archive" data-id="${it.id}" title="Archive report">Archive</button>` : ''}
                 ${ms !== 'removed' ? `<button type="button" class="secondary small" data-act="item-remove" data-id="${it.id}" title="Mark as removed">Remove</button>` : ''}
-                ${ms !== 'active' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
+                ${ms !== 'active' && ms !== 'pending' ? `<button type="button" class="secondary small" data-act="item-restore" data-id="${it.id}" title="Restore to active">Restore</button>` : ''}
               </td>`;
           }).join('')}
         </tbody></table></div>
@@ -2512,7 +2542,19 @@
           <button type="button" role="tab" data-act="admin-claim-filter" data-filter="all" ${state.adminClaimFilter === 'all' ? 'aria-selected="true"' : ''}>All (${claims.length})</button>
         </div>
         ${(() => {
-          const filtered = claims.filter((c) => state.adminClaimFilter === 'all' || c.decision === state.adminClaimFilter);
+          const filtered = claims
+            .filter((c) => state.adminClaimFilter === 'all' || c.decision === state.adminClaimFilter)
+            .slice()
+            .sort((a,b) => {
+              const order = { pending: 0, approved: 1, rejected: 2 };
+              const da = order[a.decision] ?? 3, db = order[b.decision] ?? 3;
+              if (da !== db) return da - db;
+              if (a.decision === 'pending') {
+                if (Boolean(a.answerMatches) !== Boolean(b.answerMatches)) return a.answerMatches ? 1 : -1;
+                return new Date(a.createdAt) - new Date(b.createdAt);
+              }
+              return new Date(b.createdAt) - new Date(a.createdAt);
+            });
           const selected = filtered.find(c => c.id === state.selectedClaimId) || filtered[0] || null;
           state.selectedClaimId = selected ? selected.id : null;
           return `
@@ -2525,7 +2567,7 @@
             <td>${esc(c.claimant ? c.claimant.name : (c.claimant_name || c.claimant_email || 'Guest'))}</td>
             <td>${claimChip(c.decision)}</td>
             <td>${c.answerMatches ? '<span class="chip chip-approved">Matches</span>' : '<span class="chip chip-returned">Mismatch</span>'}</td>
-            <td>${fmtDate(c.createdAt)}</td>
+            <td>${fmtDateTime(c.createdAt)}</td>
             <td>${c.decision === 'pending' ? `<button type="button" class="secondary small" data-act="admin-claim-approve" data-id="${c.id}">Approve</button> <button type="button" class="secondary small" data-act="admin-claim-reject" data-id="${c.id}">Reject</button>` : '<span class="fine-print">Decided</span>'}</td>
           </tr>`).join('') : `<tr><td colspan="7">${emptyState('No claims in this view','Claims matching this filter will appear here.')}</td></tr>`}
         </tbody></table></div>
@@ -2559,35 +2601,32 @@
 
     // Settings
     let settingsBody;
-    const settingKeys = ['handover_policy', 'reports_accepted', 'public_service_notice', 'desk_location', 'desk_hours', 'desk_contact', 'home_notice'];
-    const settingLabels = {
-      'handover_policy': 'Handover approval policy',
-      'reports_accepted': 'New report submissions',
-      'public_service_notice': 'Public service notice',
-      'desk_location': 'Desk location',
-      'desk_hours': 'Opening hours',
-      'desk_contact': 'Contact method',
-      'home_notice': 'Home notice'
+    const settingMeta = {
+      handover_policy: { label: 'Handover approval policy', hint: 'Use admin_approval_required (default) or staff_can_finalize.', group: 'Workflow policies' },
+      reports_accepted: { label: 'New report submissions', hint: 'true to accept new reports, false to pause submissions.', group: 'Report permissions' },
+      public_service_notice: { label: 'Public service notice', hint: 'Optional notice shown on public pages.', group: 'Public information' },
+      desk_location: { label: 'Desk location', hint: 'Physical desk location for handovers.', group: 'Public information' },
+      desk_hours: { label: 'Opening hours', hint: 'Desk operating hours.', group: 'Public information' },
+      desk_contact: { label: 'Contact method', hint: 'Desk contact email or phone.', group: 'Public information' },
+      home_notice: { label: 'Home notice', hint: 'Notice shown on the home page.', group: 'Public information' }
     };
-    const settingHints = {
-      'handover_policy': 'admin_approval_required (default) or staff_can_finalize',
-      'reports_accepted': 'true to accept new reports, false to pause submissions',
-      'public_service_notice': 'Optional notice shown on public pages',
-      'desk_location': 'Physical desk location for handovers',
-      'desk_hours': 'Desk operating hours',
-      'desk_contact': 'Desk contact email or phone',
-      'home_notice': 'Notice shown on the home page'
-    };
-    settingsBody = `<form id="admin-settings-form" class="settings-form">
-      ${settingKeys.map((key) => {
-        const val = settingRows[key] ? settingRows[key].value : '';
-        return `<label>${esc(settingLabels[key])}
-          <input name="${key}" maxlength="160" value="${esc(val)}">
-          <span class="fine-print">${esc(settingHints[key])}</span>
-        </label>`;
+    const groups = ['Workflow policies', 'Report permissions', 'Public information'];
+    settingsBody = `<form id="admin-settings-form" class="settings-form settings-grouped">
+      ${groups.map(group => {
+        const keys = Object.keys(settingMeta).filter(k => settingMeta[k].group === group);
+        return `<section class="settings-group"><h3>${esc(group)}</h3>
+          ${keys.map(key => {
+            const val = settingRows[key] ? settingRows[key].value : '';
+            const m = settingMeta[key];
+            return `<label>${esc(m.label)}
+              <input name="${key}" maxlength="160" value="${esc(val)}">
+              <span class="fine-print">${esc(m.hint)}</span>
+            </label>`;
+          }).join('')}
+        </section>`;
       }).join('')}
       <div class="button-row"><button type="button" data-act="save-settings">Save settings</button></div>
-      <p class="fine-print">Setting changes are audited. Sensitive settings may require re-authentication.</p>
+      <p class="fine-print">Changes are saved by the existing settings API and audited where supported.</p>
     </form>`;
 
     // Audit trail
@@ -2613,7 +2652,7 @@
         <th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th>
       </tr></thead><tbody>
         ${filteredAudit.length ? filteredAudit.map((e) => `<tr>
-          <td>${esc(fmtDate(e.createdAt))}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td>
+          <td>${esc(fmtDateTime(e.createdAt))}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td>
           <td>${esc(e.targetType || '—')}${e.targetId ? ' #' + e.targetId : ''}</td><td>${esc(e.detail || '—')}</td>
         </tr>`).join('') : `<tr><td colspan="5">${emptyState('No actions match this filter', 'Try another filter.')}</td></tr>`}
       </tbody></table></div>`;
@@ -2626,8 +2665,8 @@
     try {
       const hClaims = allClaimsForAdmin || [];
       const hApproved = hClaims.filter(c => c.decision === 'approved');
-      const hPending = hApproved.filter(c => !c.handedOver);
-      const hDone = hApproved.filter(c => c.handedOver);
+      const hPending = hApproved.filter(c => !c.handedOver).sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+      const hDone = hApproved.filter(c => c.handedOver).sort((a,b)=>new Date(b.createdAt||b.createdAt)-new Date(a.createdAt||a.createdAt));
       const hFilter = state.adminHandoverFilter || 'all';
       const hList = hFilter === 'pending' ? hPending : hFilter === 'completed' ? hDone : hApproved;
       handoversBody = `
@@ -2645,7 +2684,7 @@
         </tr></thead><tbody>${hList.map(c => `<tr>
           <td>#${c.id}</td><td>${esc(c.itemTitle)}</td><td>${esc(c.claimant_name || c.claimant_email || 'Guest')}</td>
           <td>${c.handedOver ? '<span class="chip chip-approved">Completed</span>' : '<span class="chip chip-review">Pending handover</span>'}</td>
-          <td>${fmtDate(c.createdAt)}</td>
+          <td>${fmtDateTime(c.createdAt)}</td>
           <td>${c.handedOver ? '<span class="fine-print">Case closed</span>' : `<button type="button" class="secondary small" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">Record handover</button>`}</td>
         </tr>`).join('')}</tbody></table></div>` : emptyState('No handovers in this view', 'Approved claims ready for handover will appear here.')}
       `;
@@ -3306,7 +3345,7 @@
         return;
       }
       if (act === 'save-settings') {
-        const form = el.closest('#settings-form');
+        const form = el.closest('#settings-form') || el.closest('#admin-settings-form') || el.closest('form.settings-form');
         if (!form) return;
         const body = {};
         for (const input of form.elements) {
@@ -3533,6 +3572,20 @@
           const r = await api(`/api/admin/items/${id}/remove`, { method: 'POST', body: { reason: 'Removed by admin' } });
           await render();
           toast('Report marked as removed.', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+        return;
+      }
+      if (act === 'item-verify') {
+        const id = Number(el.dataset.id);
+        if (!confirm('Verify and publish this report to public Browse?')) return;
+        try {
+          main.innerHTML = '';
+          main.insertAdjacentHTML('afterbegin', '<div class="loading-state">Loading...</div>');
+          const r = await api(`/api/admin/items/${id}/verify`, { method: 'POST' });
+          await render();
+          toast('Report verified and published to public Browse.', 'success');
         } catch (err) {
           toast(err.message, 'error');
         }

@@ -60,6 +60,7 @@ router.post('/items/:id/claims', requireRole('student'), async (req, res) => {
     if (!item || item.type !== 'found') throw new HttpError(404, 'Found item not found');
     if (item.reporter_id === req.user.id) throw new HttpError(409, 'You cannot claim an item you posted');
     if (item.status !== 'Found') throw new HttpError(409, 'This item is not open for claims');
+    if (item.moderation_state !== 'active') throw new HttpError(409, 'This item is not yet available for claims');
     const dup = await db.prepare("SELECT 1 FROM claims WHERE item_id = ? AND claimant_id = ? AND decision = 'pending'")
       .get(itemId, req.user.id);
     if (dup) throw new HttpError(409, 'You already have a claim waiting for review');

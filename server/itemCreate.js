@@ -32,8 +32,8 @@ async function createItem(values, { reporterId = null, isGuest = false, photo = 
   const info = await db.prepare(
     `INSERT INTO items
        (type, category, title, location, event_date, photo_url, photo_path, status,
-        reporter_id, is_guest, question, answer)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        reporter_id, is_guest, question, answer, moderation_state)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
   ).run(values.type, values.category, values.title, values.location, values.eventDate,
     photo ? photo.url : null, photo ? photo.pathname : null,
     values.type === 'lost' ? 'Lost' : 'Found', reporterId, isGuest ? 1 : 0,

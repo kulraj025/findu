@@ -42,7 +42,9 @@ router.get('/', async (req, res) => {
 
 router.get('/:id', async (req, res) => {
   const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(Number(req.params.id));
-  if (!item || (req.user.role === 'student' && item.status === 'Archived' && item.reporter_id !== req.user.id)) {
+  if (!item ||
+      (req.user.role === 'student' && item.status === 'Archived' && item.reporter_id !== req.user.id) ||
+      (item.moderation_state !== 'active' && !['staff', 'admin'].includes(req.user.role) && item.reporter_id !== req.user.id)) {
     throw new HttpError(404, 'Item not found');
   }
   res.json({ item: await shapeItem(item, req.user) });

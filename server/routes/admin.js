@@ -4,7 +4,7 @@ const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
 const { requireRole } = require('../auth');
-const { archiveExpired } = require('../services');
+const { archiveExpired, setStatus } = require('../services');
 const { recordAudit } = require('../audit');
 const { HttpError, bad, clean, maskEmail } = require('../util');
 const cfg = require('../config');
@@ -29,7 +29,10 @@ const PLACEHOLDERS = {
   retention_policy: '[CONFIRM] Retention policy not approved',
   allowed_domains: '[CONFIRM] Approved domains not set',
   email_template: '[CONFIRM] Email template not set',
-  email_provider_status: 'not_configured'
+  email_provider_status: 'not_configured',
+  handover_policy: 'admin_approval_required',
+  reports_accepted: 'true',
+  public_service_notice: ''
 };
 
 // Sensitive setting changes require re-authentication (password/token re-entry).
@@ -203,7 +206,7 @@ router.put('/settings', requireRole('admin'), async (req, res) => {
 
   for (const key of SETTING_KEYS) {
     if (!(key in body)) continue;
-    const value = clean(body[key], 160) || PLACEHOLDERS[key];
+    const value = clean(body[key], 160) || (Object.prototype.hasOwnProperty.call(PLACEHOLDERS, key) ? PLACEHOLDERS[key] : '');
     // Sensitive settings require re-authentication.
     if (SENSITIVE_SETTINGS.has(key)) {
       const token = String(req.headers['x-reauth-token'] || '');
@@ -476,10 +479,32 @@ router.post(
   }
 );
 
+// Verify and publish a pending report. Makes it visible in public Browse.
+router.post(
+  '/items/:id/verify',
+  requireRole('staff', 'admin'),
+  async (req, res) => {
+    await ensureModerationColumns();
+    const id = Number(req.params.id);
+    const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+    if (!item) throw new HttpError(404, 'Item not found');
+    if (item.moderation_state !== 'pending')
+      throw new HttpError(400, 'Only pending reports can be verified and published.');
+    await db.transaction(async () => {
+      await db.prepare(
+        'UPDATE items SET moderation_state = ?, moderation_reason = NULL, moderated_by = ?, moderated_at = now() WHERE id = ?'
+      ).run('active', req.user.id, id);
+      await recordAudit(req.user.id, 'item.verify', 'item', id, 'Report verified and published to public Browse');
+    });
+    res.json({ ok: true, moderationState: 'active', itemId: id });
+  }
+);
+
 // List items in the admin moderation queue with filters and pagination.
+// Accessible to both staff and admin so either can review pending reports.
 router.get(
   '/items',
-  requireRole('admin'),
+  requireRole('staff', 'admin'),
   async (req, res) => {
     await ensureModerationColumns();
     const { type, status, moderationState, q, category, from, to, page = 1, pageSize = 20 } = req.query;
