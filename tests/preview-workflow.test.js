@@ -74,7 +74,14 @@ test('Full workflow: guest report -> verify -> claim -> staff decision -> handov
   const itemId = reported.data.item.id;
   assert.ok(reported.data.item.photoUrl, 'photo URL should be set');
 
-  // ── 2. Public browse shows the item ──
+  // ── 2. Admin verifies and publishes the item ──
+  const verified = await api('POST', `/api/admin/items/${itemId}/verify`, {
+    token: admin, body: {}
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.data));
+  assert.equal(verified.data.moderationState, 'active');
+
+  // ── 3. Public browse shows the item ──
   const publicItems = await api('GET', '/api/public/items');
   assert.equal(publicItems.status, 200);
   assert.ok(publicItems.data.items.some((i) => i.id === itemId));
@@ -84,14 +91,14 @@ test('Full workflow: guest report -> verify -> claim -> staff decision -> handov
   assert.equal(publicDetail.data.item.expectedAnswer, undefined);
   assert.equal(publicDetail.data.item.reporterId, undefined);
 
-  // ── 3. Claimant submits a signed-in claim ──
+  // ── 4. Claimant submits a signed-in claim ──
   const claimed = await api('POST', `/api/items/${itemId}/claims`, {
     token: claimant, body: { answer: 'red' }
   });
   assert.equal(claimed.status, 201, JSON.stringify(claimed.data));
   assert.equal(claimed.data.claim.decision, 'pending');
 
-  // ── 4. Staff reviews: answer matches, approve ──
+  // ── 5. Staff reviews: answer matches, approve ──
   const pending = await api('GET', '/api/claims?decision=pending', { token: staff });
   assert.equal(pending.status, 200);
   const row = pending.data.claims.find((c) => c.id === claimed.data.claim.id);
@@ -103,13 +110,13 @@ test('Full workflow: guest report -> verify -> claim -> staff decision -> handov
   });
   assert.equal(decided.status, 200, JSON.stringify(decided.data));
 
-  // ── 5. Duplicate pending claim for same item is rejected ──
+  // ── 6. Duplicate pending claim for same item is rejected ──
   const dupClaim = await api('POST', `/api/items/${itemId}/claims`, {
     token: claimant, body: { answer: 'red' }
   });
   assert.equal(dupClaim.status, 409, 'duplicate pending claim should be rejected');
 
-  // ── 6. Staff records handover ──
+  // ── 7. Staff records handover ──
   // Set handover policy to allow staff to finalize (for this test scenario).
   await api('PUT', '/api/admin/settings', {
     token: admin, body: { handover_policy: 'staff_can_finalize' }
@@ -119,7 +126,7 @@ test('Full workflow: guest report -> verify -> claim -> staff decision -> handov
   });
   assert.equal(handed.status, 200, JSON.stringify(handed.data));
 
-  // ── 7. Item is now Returned: not on active board list, but accessible via verified return ──
+  // ── 8. Item is now Returned: not on active board list, but accessible via verified return ──
   const board = await api('GET', '/api/public/items');
   assert.ok(!board.data.items.some((i) => i.id === itemId), 'returned item not on active board');
 
@@ -135,12 +142,124 @@ test('Full workflow: guest report -> verify -> claim -> staff decision -> handov
   assert.equal(returnedRow.verifiedByHandover, true);
   assert.ok(returnedRow.handoverAt);
 
-  // ── 8. Audit trail records everything ──
+  // ── 9. Audit trail records everything ──
   const audit = await api('GET', '/api/admin/audit', { token: admin });
   assert.equal(audit.status, 200);
   const actions = audit.data.events.map((e) => e.action);
   assert.ok(actions.includes('claim.approve'), 'approve should be audited');
   assert.ok(actions.includes('claim.handover'), 'handover should be audited');
+});
+
+test('Admin handover workflow: admin_approval_required policy, approve/reject/reverse', async () => {
+  const admin = await login('admin@deu.ac.kr');
+  const staff = await login('staff@deu.ac.kr');
+  const owner = await login('jun@deu.ac.kr');
+  const claimant = await login('minji@deu.ac.kr');
+
+  // ── 1. Set policy to require admin approval for handovers ──
+  await api('PUT', '/api/admin/settings', {
+    token: admin, body: { handover_policy: 'admin_approval_required' }
+  });
+
+  // ── 2. Owner reports a found item ──
+  const form = new FormData();
+  form.append('type', 'found');
+  form.append('category', 'Keys');
+  form.append('title', 'Admin handover test keys');
+  form.append('location', 'Library');
+  form.append('eventDate', today());
+  form.append('question', 'What colour?');
+  form.append('answer', 'blue');
+  const reported = await api('POST', '/api/items', { token: owner, form });
+  assert.equal(reported.status, 201, JSON.stringify(reported.data));
+  const itemId = reported.data.item.id;
+
+  // ── 3. Admin verifies and publishes the item ──
+  const verified = await api('POST', `/api/admin/items/${itemId}/verify`, {
+    token: admin, body: {}
+  });
+  assert.equal(verified.status, 200, JSON.stringify(verified.data));
+  assert.equal(verified.data.moderationState, 'active');
+
+  // ── 4. Claimant submits a claim ──
+  const claimed = await api('POST', `/api/items/${itemId}/claims`, {
+    token: claimant, body: { answer: 'blue' }
+  });
+  assert.equal(claimed.status, 201, JSON.stringify(claimed.data));
+  const claimId = claimed.data.claim.id;
+
+  // ── 5. Admin approves the claim ──
+  const decided = await api('POST', `/api/claims/${claimId}/decision`, {
+    token: admin, body: { decision: 'approve' }
+  });
+  assert.equal(decided.status, 200, JSON.stringify(decided.data));
+
+  // ── 6. Item is Claimed, not yet Returned ──
+  const itemBefore = await api('GET', `/api/items/${itemId}`, { token: admin });
+  assert.equal(itemBefore.data.item.status, 'Claimed');
+
+  // ── 7. Staff records a handover (pending admin approval) ──
+  const handed = await api('POST', `/api/claims/${claimId}/handover`, {
+    token: staff, body: {}
+  });
+  assert.equal(handed.status, 200, JSON.stringify(handed.data));
+  assert.equal(handed.data.handoverStatus, 'pending');
+
+  // ── 8. Item is still Claimed (not Returned until admin approves) ──
+  const itemStillClaimed = await api('GET', `/api/items/${itemId}`, { token: admin });
+  assert.equal(itemStillClaimed.data.item.status, 'Claimed');
+
+  // ── 9. Admin can list handovers via GET /api/handovers ──
+  const list = await api('GET', '/api/admin/handovers?status=all', { token: admin });
+  assert.equal(list.status, 200, JSON.stringify(list.data));
+  const handoverRow = list.data.handovers.find((h) => h.claim_id === claimId);
+  assert.ok(handoverRow, 'handover should appear in admin list');
+  assert.equal(handoverRow.status, 'pending');
+  assert.equal(handoverRow.item_id, itemId);
+
+  // ── 10. Student cannot access admin handover list ──
+  const denied = await api('GET', '/api/handovers?status=all', { token: claimant });
+  assert.ok(denied.status >= 400 && denied.status < 500, 'student must be denied admin handover list (got ' + denied.status + ')');
+
+  // ── 11. Admin approves the pending handover ──
+  const approved = await api('POST', `/api/admin/handovers/${handoverRow.id}/approve`, {
+    token: admin, body: { reason: 'Verified in person' }
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.data));
+  assert.equal(approved.data.status, 'approved');
+
+  // ── 12. Item is now Returned ──
+  const itemAfter = await api('GET', `/api/items/${itemId}`, { token: admin });
+  assert.equal(itemAfter.data.item.status, 'Returned');
+
+  // ── 13. Duplicate approval rejected ──
+  const dupApprove = await api('POST', `/api/admin/handovers/${handoverRow.id}/approve`, {
+    token: admin, body: { reason: 'again' }
+  });
+  assert.equal(dupApprove.status, 400, 'approving already-approved handover should fail');
+
+  // ── 14. Admin can reverse the approved handover ──
+  const reversed = await api('POST', `/api/admin/handovers/${handoverRow.id}/reverse`, {
+    token: admin, body: { reason: 'Error in recording' }
+  });
+  assert.equal(reversed.status, 200, JSON.stringify(reversed.data));
+
+  // ── 15. Item is back to Found after reversal ──
+  const itemReversed = await api('GET', `/api/items/${itemId}`, { token: admin });
+  assert.equal(itemReversed.data.item.status, 'Found');
+
+  // ── 16. Audit trail records handover actions ──
+  const audit = await api('GET', '/api/admin/audit', { token: admin });
+  assert.equal(audit.status, 200);
+  const actions = audit.data.events.map((e) => e.action);
+  assert.ok(actions.includes('handover.request'), 'handover request should be audited');
+  assert.ok(actions.includes('handover.approve'), 'handover approve should be audited');
+  assert.ok(actions.includes('handover.reverse'), 'handover reverse should be audited');
+
+  // ── 17. Public returns should NOT include the reversed item ──
+  const returns = await api('GET', '/api/public/returns');
+  assert.equal(returns.status, 200);
+  assert.ok(!returns.data.items.some((r) => r.id === itemId), 'reversed item should not appear in verified returns');
 });
 
 test('Guest report works without email, private link is revocable', async () => {

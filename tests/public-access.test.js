@@ -119,6 +119,11 @@ test('private claim decisions and handover stay behind staff role checks', async
   assert.equal(found.status, 201);
   const itemId = found.data.item.id;
 
+  // New reports require verification before claims are allowed
+  await req('POST', `/api/admin/items/${itemId}/verify`, {
+    bearer: token['staff@campus.edu'], body: {}
+  });
+
   const claim = await req('POST', `/api/items/${itemId}/claims`, {
     bearer: token['min-ji@campus.edu'], body: { answer: 'blue' }
   });

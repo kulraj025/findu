@@ -226,4 +226,4 @@ test('report form required markers, validation, recovery, dates, and review cons
 
     await context.close();
   } finally { await browser.close(); }
-);
+});

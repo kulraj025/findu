@@ -49,6 +49,7 @@ async function login(email) {
 
 test('uploaded report photo is persisted, returned by public API, and preferred in rendering', async () => {
   const token = await login('upload-test@deu.ac.kr');
+  const admin = await login('admin@deu.ac.kr');
   const form = new FormData();
   form.append('type', 'found');
   form.append('category', 'Keys');
@@ -62,6 +63,11 @@ test('uploaded report photo is persisted, returned by public API, and preferred 
   const created = await api('POST', '/api/items', { token, form });
   assert.equal(created.status, 201, created.data.error || 'create failed');
   assert.ok(created.data.item.photoUrl, 'created item should have photoUrl');
+
+  // New reports require verification before public visibility
+  await api('POST', `/api/admin/items/${created.data.item.id}/verify`, {
+    token: admin, body: {}
+  });
 
   const row = await db.prepare('SELECT photo_url, photo_path FROM items WHERE id = ?').get(created.data.item.id);
   assert.ok(row.photo_url, 'DB should store photo_url');
@@ -102,6 +108,7 @@ test('uploaded report photo is persisted, returned by public API, and preferred 
 
 test('report without photo uses category fallback and exposes no photoUrl', async () => {
   const token = await login('nofoto-test@deu.ac.kr');
+  const admin = await login('admin@deu.ac.kr');
   const created = await api('POST', '/api/items', {
     token,
     body: {
@@ -111,6 +118,11 @@ test('report without photo uses category fallback and exposes no photoUrl', asyn
   });
   assert.equal(created.status, 201, created.data.error || 'create failed');
   assert.equal(created.data.item.photoUrl, null);
+
+  // New reports require verification before public visibility
+  await api('POST', `/api/admin/items/${created.data.item.id}/verify`, {
+    token: admin, body: {}
+  });
 
   const row = await db.prepare('SELECT photo_url, photo_path FROM items WHERE id = ?').get(created.data.item.id);
   assert.equal(row.photo_url, null);

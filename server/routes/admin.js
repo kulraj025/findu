@@ -51,6 +51,9 @@ async function one() {
   const openFound = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'found' AND moderation_state = 'active'").get()).n || 0);
   const pendingClaims = Number((await db.prepare("SELECT COUNT(*) AS n FROM claims WHERE decision = 'pending'").get()).n || 0);
   const pendingHandovers = Number((await db.prepare("SELECT COUNT(*) AS n FROM handovers h JOIN claims c ON c.id = h.claim_id WHERE c.decision = 'approved' AND h.staff_id IS NOT NULL").get()).n || 0);
+  const totalFound = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'found'").get()).n || 0);
+  const totalFoundReturned = Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'found' AND status = 'Returned'").get()).n || 0);
+  const foundReturnRate = totalFound > 0 ? Math.round((totalFoundReturned / totalFound) * 100) : 0;
   const recentModeration = await db.prepare(
     `SELECT a.action, a.target_id, a.detail, a.created_at, u.name AS actor_name, u.email AS actor_email
      FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
@@ -73,6 +76,7 @@ async function one() {
     openFound,
     pendingClaims,
     pendingHandovers,
+    foundReturnRate,
     recentModeration: recentModeration.map((r) => ({
       action: r.action,
       targetId: r.target_id,

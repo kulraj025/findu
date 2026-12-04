@@ -43,11 +43,17 @@ const guestHeaders = { 'X-Requested-With': 'FindU' };
 
 test('public browsing hides reporter, contact and proof answers', async () => {
   const jun = await login('jun@deu.ac.kr');
+  const admin = await login('admin@deu.ac.kr');
   const posted = await api('POST', '/api/items', { token: jun.token, body: {
     type: 'found', category: 'Electronics', title: 'Blue notebook', location: 'Library 2F',
     eventDate: today(), question: 'What colour is the cover?', answer: 'secretblue'
   } });
   assert.equal(posted.status, 201);
+
+  // New reports require verification before public visibility
+  await api('POST', `/api/admin/items/${posted.data.item.id}/verify`, {
+    token: admin.token, body: {}
+  });
 
   const list = await api('GET', '/api/public/items');
   assert.equal(list.status, 200);

@@ -6,6 +6,7 @@ process.env.CRON_SECRET = 'test-cron-secret';
 process.env.MIGRATION_ENDPOINT_ENABLED = 'true';
 process.env.FIRST_ADMIN_SECRET = 'test-bootstrap-secret-abc123';
 process.env.FIRST_ADMIN_EMAILS = 'admin@deu.ac.kr';
+process.env.JWT_SECRET = 'test-jwt-secret-for-testing-32-chars!!';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -118,6 +119,9 @@ test('UC1 + UC2 + FR-4: report, post, match alert', async () => {
   assert.equal(found.data.matches.length, 1);
   ids.found = found.data.item.id;
 
+  // New reports require admin verification before claims are allowed
+  await api('POST', `/api/admin/items/${ids.found}/verify`, { token: tokens.admin, body: {} });
+
   const notes = await api('GET', '/api/notifications', { token: tokens.minji });
   assert.ok(notes.data.notifications.some((n) => n.message.includes('Possible match')));
 });
@@ -176,6 +180,9 @@ test('UC4 + UC5 approve, unmask contact, hand over, stats (BR-2, BR-4, BO-1)', a
   assert.equal(item.data.item.reporter, 'jun@deu.ac.kr'); // contact now visible to the claimant
   assert.equal((await api('GET', `/api/items/${ids.found}`, { token: tokens.sora })).data.item.reporter, 'j***@deu.ac.kr');
 
+  // Set handover policy so staff can finalize handovers without admin approval
+  await api('PUT', '/api/admin/settings', { token: tokens.admin, body: { handover_policy: 'staff_can_finalize' } });
+
   assert.equal((await api('POST', `/api/claims/${id}/handover`, { token: tokens.minji })).status, 403);
   assert.equal((await api('POST', `/api/claims/${id}/handover`, { token: tokens.staff })).status, 200);
   assert.equal((await api('POST', `/api/claims/${id}/handover`, { token: tokens.staff })).status, 409);
@@ -190,6 +197,9 @@ test('UC6 / BR-1 retention is cron-only, authenticated, and inert during tests',
   const f = await api('POST', '/api/items', { token: tokens.jun, body: {
     type: 'found', category: 'Bag', title: 'Grey backpack', location: 'Bus stop', eventDate: today(),
     question: 'What sticker is on it?', answer: 'cat' } });
+
+  // New reports require admin verification before public visibility
+  await api('POST', `/api/admin/items/${f.data.item.id}/verify`, { token: tokens.admin, body: {} });
 
   // A stale row is created only to prove the job does nothing until the desk
   // confirms a retention policy. No test ever archives or deletes a record.
@@ -212,7 +222,7 @@ test('UC6 / BR-1 retention is cron-only, authenticated, and inert during tests',
   assert.equal((await api('POST', '/api/cron/migrate')).status, 401);
   const migrate = await api('POST', '/api/cron/migrate', { headers: { authorization: 'Bearer test-cron-secret' } });
   assert.equal(migrate.status, 200);
-  assert.deepEqual(migrate.data.files, ['001_initial.sql', '002_rate_limits.sql']);
+  assert.deepEqual(migrate.data.files, ['001_initial.sql', '002_rate_limits.sql', '003_admin_desk.sql']);
 
   assert.equal((await api('GET', `/api/items/${f.data.item.id}`, { token: tokens.staff })).data.item.status, 'Found');
 });
@@ -249,6 +259,9 @@ test('Edit own report: owner can edit open report, staff cannot edit, non-owner 
   });
   assert.equal(created.status, 201);
   const itemId = created.data.item.id;
+
+  // New reports require admin verification before claims and edits
+  await api('POST', `/api/admin/items/${itemId}/verify`, { token: tokens.staff, body: {} });
 
   // Owner can edit title and location
   const updated = await api('PUT', `/api/items/${itemId}`, {
@@ -307,6 +320,9 @@ test('Delete own report: owner can delete if no claims, cannot delete if claims 
   assert.equal(created.status, 201);
   const itemId = created.data.item.id;
 
+  // New reports require admin verification
+  await api('POST', `/api/admin/items/${itemId}/verify`, { token: tokens.staff, body: {} });
+
   // Owner can delete
   const del = await api('DELETE', `/api/items/${itemId}`, { token: minji });
   assert.equal(del.status, 200);
@@ -326,6 +342,9 @@ test('Delete own report: owner can delete if no claims, cannot delete if claims 
   });
   assert.equal(created2.status, 201);
   const itemId2 = created2.data.item.id;
+
+  // New reports require admin verification before claims
+  await api('POST', `/api/admin/items/${itemId2}/verify`, { token: tokens.staff, body: {} });
 
   await api('POST', `/api/items/${itemId2}/claims`, { token: jun, body: { answer: 'blue' } });
   const delWithClaim = await api('DELETE', `/api/items/${itemId2}`, { token: minji });
@@ -349,6 +368,9 @@ test('Withdraw pending claim: claimant can withdraw, item returns to Found', asy
   });
   assert.equal(created.status, 201);
   const itemId = created.data.item.id;
+
+  // New reports require admin verification
+  await api('POST', `/api/admin/items/${itemId}/verify`, { token: tokens.staff, body: {} });
 
   // Minji claims
   const claim = await api('POST', `/api/items/${itemId}/claims`, {
@@ -391,6 +413,12 @@ test('Withdraw pending claim: claimant can withdraw, item returns to Found', asy
 async function ensureNoAdmins() {
   await db.run("DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE role = 'admin')");
   await db.run("DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("UPDATE settings SET updated_by = NULL WHERE updated_by IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("UPDATE items SET moderated_by = NULL WHERE moderated_by IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("UPDATE claims SET decided_by = NULL WHERE decided_by IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("UPDATE handovers SET approved_by = NULL WHERE approved_by IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("UPDATE handovers SET staff_id = NULL WHERE staff_id IN (SELECT id FROM users WHERE role = 'admin')");
+  await db.run("UPDATE handovers SET reversed_by = NULL WHERE reversed_by IN (SELECT id FROM users WHERE role = 'admin')");
   await db.run("DELETE FROM users WHERE role = 'admin'");
   await db.run("DELETE FROM rate_limits WHERE key LIKE 'rl:bootstrap:%'");
 }
@@ -555,7 +583,8 @@ test('only allowlisted account can complete first-admin bootstrap', async () => 
     'INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET role = ?',
     'admin2@gmail.com', 'Admin2', 'student', 'google:test-admin2', 'student'
   );
-  
+  const user1 = await db.prepare('SELECT * FROM users WHERE email = ?').get('admin1@gmail.com');
+
   // Only the one in FIRST_ADMIN_EMAILS should be able to bootstrap
   process.env.FIRST_ADMIN_EMAILS = 'admin1@gmail.com';
   // Configure JWT secret BEFORE signing — the auth handlers read
@@ -568,9 +597,14 @@ test('only allowlisted account can complete first-admin bootstrap', async () => 
     cfg.jwtSecret,
     { expiresIn: '8h' }
   );
-```
+  const r = await api('POST', '/api/auth/bootstrap/admin', {
+    token: token1, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.equal(r.status, 200, 'Allowlisted account should bootstrap successfully');
+  assert.ok(r.data.ok, 'Expected ok=true');
+  assert.ok(r.data.user.role === 'admin', 'Expected user role to be admin');
+});
 
-Wait, that's not right either. Let me think about this more carefully.
 test('staff/students cannot gain admin through bootstrap path', async () => {
   await ensureNoAdmins();
   // Staff trying bootstrap with Google should be rejected
@@ -594,7 +628,7 @@ test('staff/students cannot gain admin through bootstrap path', async () => {
 
 test('bootstrap unavailable after first admin exists', async () => {
   await ensureNoAdmins();
-  // Create first admin
+  // Create and bootstrap first admin
   await db.run(
     'INSERT INTO users (email, name, role, sso_id) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET role = ?',
     'firstadmin@gmail.com', 'First Admin', 'student', 'google:test-firstadmin', 'student'
@@ -608,11 +642,23 @@ test('bootstrap unavailable after first admin exists', async () => {
     { expiresIn: '8h' }
   );
   process.env.FIRST_ADMIN_EMAILS = 'firstadmin@gmail.com';
-  // Try to bootstrap again - should get 410
-  const r = await api('POST', '/api/auth/bootstrap/admin', {
+  // Bootstrap the first admin (should succeed)
+  const r1 = await api('POST', '/api/auth/bootstrap/admin', {
     token, body: { secret: 'test-bootstrap-secret-abc123' }
   });
-  assert.equal(r.status, 410, 'Expected 410 - bootstrap closed after admin created');
+  assert.equal(r1.status, 200, 'First bootstrap should succeed');
+  // Bootstrap increments session_version — refresh the token
+  const refreshedUser = await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  const token2 = jwt.sign(
+    { sub: refreshedUser.id, ver: refreshedUser.session_version || 0, jti: 'test-jti', am: 'google' },
+    cfg.jwtSecret,
+    { expiresIn: '8h' }
+  );
+  // Try to bootstrap again - should get 410
+  const r2 = await api('POST', '/api/auth/bootstrap/admin', {
+    token: token2, body: { secret: 'test-bootstrap-secret-abc123' }
+  });
+  assert.equal(r2.status, 410, 'Expected 410 - bootstrap closed after admin created');
 });
 
 test('bootstrap persistence: sign-out/sign-in retains admin', async () => {
@@ -641,9 +687,10 @@ test('bootstrap persistence: sign-out/sign-in retains admin', async () => {
   const adminUser = await db.prepare('SELECT * FROM users WHERE email = ?').get('myadmin@gmail.com');
   assert.ok(adminUser, 'Admin user should exist in DB');
   assert.strictEqual(adminUser.role, 'admin');
-  // 3️⃣ Sign‑out (discard token) and simulate new sign‑in with same Google identity
+  // 3️⃣ Bootstrap increments session_version, so sign a fresh token for subsequent requests
+  const refreshedUser = await db.prepare('SELECT * FROM users WHERE id = ?').get(user1.id);
   const tok2 = jwt.sign(
-    { sub: user1.id, ver: user1.session_version || 0, jti: 'test-jti', am: 'google' },
+    { sub: refreshedUser.id, ver: refreshedUser.session_version || 0, jti: 'test-jti', am: 'google' },
     cfg.jwtSecret,
     { expiresIn: '8h' }
   );
@@ -653,7 +700,7 @@ test('bootstrap persistence: sign-out/sign-in retains admin', async () => {
   });
   assert.equal(r2.status, 410, 'Bootstrap closed after admin created');
   // 4️⃣ Verify /api/auth/me still returns admin
-  const me = await api('GET', '/api/auth/me', { token: tok1 });
+  const me = await api('GET', '/api/auth/me', { token: tok2 });
   assert.equal(me.data.user.role, 'admin', 'Role must remain admin after re‑sign‑in');
   assert.equal(me.data.user.email, 'myadmin@gmail.com', 'Email preserved');
 });
@@ -691,4 +738,4 @@ test('second Google account must not inherit admin', async () => {
   // Verify that the other user remains student
   const me = await api('GET', '/api/auth/me', { token: otherTok });
   assert.equal(me.data.user.role, 'student', 'Second account stays student');
-');
+});

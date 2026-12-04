@@ -33,6 +33,8 @@ test('successful guest report is immediately visible on public board with saniti
     const app = require('./server/index.js');
     const server = app.listen(0, '127.0.0.1', async () => {
       const base = 'http://127.0.0.1:' + server.address().port;
+      const adminLogin = await fetch(base + '/api/auth/login', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({email:'admin@deu.ac.kr'})}).then(r=>r.json());
+      const adminToken = adminLogin.token;
       const fd = new FormData();
       fd.append('type','found');
       fd.append('category','Keys');
@@ -44,6 +46,10 @@ test('successful guest report is immediately visible on public board with saniti
       fd.append('email','reporter@campus.edu');
       const r = await fetch(base + '/api/guest/reports', { method:'POST', body: fd });
       const created = await r.json();
+      // New reports require verification before public visibility
+      await fetch(base + '/api/admin/items/' + created.item.id + '/verify', {
+        method: 'POST', headers: {'content-type':'application/json', authorization:'Bearer '+adminToken}, body: JSON.stringify({})
+      });
       const board = await fetch(base + '/api/public/items').then(r=>r.json());
       const detail = await fetch(base + '/api/public/items/' + created.item.id).then(r=>r.json());
       console.log(JSON.stringify({ status: r.status, created, board, detail }));
@@ -87,6 +93,8 @@ test('successful signed-in report is immediately visible on public board', async
     const app = require('./server/index.js');
     const server = app.listen(0, '127.0.0.1', async () => {
       const base = 'http://127.0.0.1:' + server.address().port;
+      const adminLogin = await fetch(base + '/api/auth/login', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({email:'admin@deu.ac.kr'})}).then(r=>r.json());
+      const adminToken = adminLogin.token;
       const login = await fetch(base + '/api/auth/login', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({email:'min-ji@campus.edu'})}).then(r=>r.json());
       const fd = new FormData();
       fd.append('type','lost');
@@ -96,6 +104,10 @@ test('successful signed-in report is immediately visible on public board', async
       fd.append('eventDate','2026-11-21');
       const r = await fetch(base + '/api/items', { method:'POST', headers:{authorization:'Bearer '+login.token}, body: fd });
       const created = await r.json();
+      // New reports require verification before public visibility
+      await fetch(base + '/api/admin/items/' + created.item.id + '/verify', {
+        method: 'POST', headers: {'content-type':'application/json', authorization:'Bearer '+adminToken}, body: JSON.stringify({})
+      });
       const board = await fetch(base + '/api/public/items').then(r=>r.json());
       console.log(JSON.stringify({ status: r.status, created, board }));
       server.close();

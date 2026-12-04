@@ -2345,21 +2345,6 @@
     const completedHandovers = approvedClaims.filter((c) => c.handedOver);
     const handoverAttention = attentionQueue(awaiting, (c) => `<button type="button" class="secondary" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">Record handover</button>`);
 
-    // Admin handover view
-    let handoverBody;
-    if (admin) {
-      try {
-        const handovers = await api('/api/handovers?status=all'); // Need to add this endpoint
-        // ... (will add later)
-       handoverBody = `<div class="error-state">Handover administration endpoint not yet implemented</div>`;
-      } catch (e) {
-        handoverBody = `<div class="error-state">Failed to load handovers: ${esc(e.message || e)}</div>`;
-      }
-    } else {
-      handoverBody = `<div class="desk-stat-card"><div class="desk-stat-label">Awaiting handover</div><div class="desk-stat-value">${awaiting.length}</div></div>
-        ${completedHandovers.length ? `<div class="desk-stat-card"><div class="desk-stat-label">Completed handovers</div><div class="desk-stat-value">${completedHandovers.length}</div></div>` : ''}`;
-    }
-
     const overviewBody = `<div class="queue-summary">
         <div class="desk-stat-card"><div class="desk-stat-label">Claims to review</div><div class="desk-stat-value">${pendingClaims.length}</div></div>
         <div class="desk-stat-card"><div class="desk-stat-label">Awaiting handover</div><div class="desk-stat-value">${awaiting.length}</div></div>
@@ -2660,33 +2645,49 @@
       auditBody = emptyState('No recorded actions yet', 'Moderation, role changes, handovers, and settings edits will appear here.');
     }
 
-    // Handovers - real data from claims
+    // Handovers - real data from /api/handovers (Admin only)
     let handoversBody;
     try {
-      const hClaims = allClaimsForAdmin || [];
-      const hApproved = hClaims.filter(c => c.decision === 'approved');
-      const hPending = hApproved.filter(c => !c.handedOver).sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
-      const hDone = hApproved.filter(c => c.handedOver).sort((a,b)=>new Date(b.createdAt||b.createdAt)-new Date(a.createdAt||a.createdAt));
+      const handoverData = await api('/api/admin/handovers?status=all');
+      const handovers = handoverData.handovers || [];
+      const byStatus = {};
+      for (const h of handovers) {
+        (byStatus[h.status] = byStatus[h.status] || []).push(h);
+      }
+      const pending = (byStatus.pending || []).sort((a,b)=>new Date(a.requested_at)-new Date(b.requested_at));
+      const approved = (byStatus.approved || []).sort((a,b)=>new Date(b.approved_at||b.requested_at)-new Date(a.approved_at||a.requested_at));
+      const rejected = (byStatus.rejected || []).sort((a,b)=>new Date(b.requested_at)-new Date(a.requested_at));
+      const reversed = (byStatus.reversed || []).sort((a,b)=>new Date(b.reversed_at||b.requested_at)-new Date(a.reversed_at||a.requested_at));
       const hFilter = state.adminHandoverFilter || 'all';
-      const hList = hFilter === 'pending' ? hPending : hFilter === 'completed' ? hDone : hApproved;
+      const hList = hFilter === 'pending' ? pending : hFilter === 'approved' ? approved : hFilter === 'rejected' ? rejected : hFilter === 'reversed' ? reversed : handovers;
       handoversBody = `
         <div class="queue-summary">
-          <div class="desk-stat-card"><div class="desk-stat-label">Pending handover</div><div class="desk-stat-value">${hPending.length}</div></div>
-          <div class="desk-stat-card"><div class="desk-stat-label">Completed</div><div class="desk-stat-value">${hDone.length}</div></div>
-          <div class="desk-stat-card"><div class="desk-stat-label">All approved</div><div class="desk-stat-value">${hApproved.length}</div></div>
+          <div class="desk-stat-card"><div class="desk-stat-label">Pending handover</div><div class="desk-stat-value">${pending.length}</div></div>
+          <div class="desk-stat-card"><div class="desk-stat-label">Completed</div><div class="desk-stat-value">${approved.length}</div></div>
+          <div class="desk-stat-card"><div class="desk-stat-label">All handovers</div><div class="desk-stat-value">${handovers.length}</div></div>
         </div>
         <div class="desk-filter-tabs" role="tablist" aria-label="Handover filter">
-          ${[['all','All'],['pending','Pending handover'],['completed','Completed']].map(([id,label]) =>
+          ${[['all','All'],['pending','Pending approval'],['approved','Completed'],['rejected','Rejected'],['reversed','Reversed']].map(([id,label]) =>
             `<button type="button" role="tab" aria-selected="${hFilter===id}" data-act="admin-handover-filter" data-filter="${id}">${label}</button>`).join('')}
         </div>
         ${hList.length ? `<div class="table-wrap"><table class="admin-table"><thead><tr>
-          <th>Claim</th><th>Item</th><th>Claimant</th><th>Status</th><th>Submitted</th><th>Action</th>
-        </tr></thead><tbody>${hList.map(c => `<tr>
-          <td>#${c.id}</td><td>${esc(c.itemTitle)}</td><td>${esc(c.claimant_name || c.claimant_email || 'Guest')}</td>
-          <td>${c.handedOver ? '<span class="chip chip-approved">Completed</span>' : '<span class="chip chip-review">Pending handover</span>'}</td>
-          <td>${fmtDateTime(c.createdAt)}</td>
-          <td>${c.handedOver ? '<span class="fine-print">Case closed</span>' : `<button type="button" class="secondary small" data-act="handover" data-id="${c.id}" data-title="${esc(c.itemTitle)}">Record handover</button>`}</td>
-        </tr>`).join('')}</tbody></table></div>` : emptyState('No handovers in this view', 'Approved claims ready for handover will appear here.')}
+          <th>Handover</th><th>Claim</th><th>Item</th><th>Claimant</th><th>Staff</th><th>Status</th><th>Requested</th><th>Approved</th><th>Action</th>
+        </tr></thead><tbody>${hList.map(h => {
+          const chipClass = h.status === 'pending' ? 'chip-review' : h.status === 'approved' ? 'chip-approved' : 'chip-returned';
+          const action = h.status === 'pending'
+            ? `<button type="button" class="secondary small" data-act="admin-handover-approve" data-id="${h.id}" data-title="${esc(h.item_title)}" title="Approve handover">Approve</button>`
+            : h.status === 'approved'
+            ? `<span class="fine-print">Case closed</span>`
+            : `<span class="fine-print">${esc(h.status)}</span>`;
+          return `<tr>
+            <td>#${h.id}</td><td>#${h.claim_id}</td><td>${esc(h.item_title)}</td><td>${esc(h.claimant_name || h.claimant_email || 'Guest')}</td>
+            <td>${esc(h.staff_name || '—')}</td>
+            <td><span class="chip ${chipClass}">${esc(h.status)}</span></td>
+            <td>${esc(fmtDateTime(h.requested_at))}</td>
+            <td>${esc(fmtDateTime(h.approved_at || h.reversed_at))}</td>
+            <td>${action}</td>
+          </tr>`;
+        }).join('')}</tbody></table></div>` : emptyState('No handovers in this view', 'Record a handover from the Claims tab, then approve it here.')}
       `;
     } catch (e) {
       handoversBody = `<div class="error-state">Failed to load handovers: ${esc(e.message || e)}</div>`;
@@ -3290,6 +3291,49 @@
           await api(`/api/claims/${el.dataset.id}/handover`, { method: 'POST', body: {} });
           render();
           toast('Handover recorded.', 'success');
+        } catch (err) {
+          toast(err.message, 'warning');
+        } finally {
+          done();
+        }
+        return;
+      }
+      if (act === 'admin-handover-approve' || act === 'admin-handover-reject' || act === 'admin-handover-reverse') {
+        const id = Number(el.dataset.id);
+        const title = el.dataset.title || 'this item';
+        const isApprove = act === 'admin-handover-approve';
+        const isReverse = act === 'admin-handover-reverse';
+        let answer;
+        if (isReverse) {
+          answer = await openDialog({
+            title: 'Reverse this handover?',
+            message: `Reversing the handover for "${title}" will reopen the case and mark the item as Found again. A reason is required.`,
+            confirmLabel: 'Reverse handover', cancelLabel: 'Cancel', danger: true,
+            requireReason: true, reasonLabel: 'Reversal reason', reasonValue: ''
+          });
+        } else if (isApprove) {
+          answer = await openDialog({
+            title: 'Approve this handover?',
+            message: `Approve the handover for "${title}"? This marks the item as Returned and closes the case.`,
+            confirmLabel: 'Approve handover', cancelLabel: 'Cancel', danger: false,
+            requireReason: false, reasonLabel: 'Approval reason', reasonValue: ''
+          });
+        } else {
+          answer = await openDialog({
+            title: 'Reject this handover?',
+            message: `Reject the handover for "${title}"? A reason is required and will be recorded.`,
+            confirmLabel: 'Reject handover', cancelLabel: 'Cancel', danger: true,
+            requireReason: true, reasonLabel: 'Rejection reason', reasonValue: ''
+          });
+        }
+        if (!answer.ok) return;
+        const done = withBusy(el);
+        try {
+          const endpoint = isApprove ? '/approve' : isReverse ? '/reverse' : '/reject';
+          const body = isReverse || act === 'admin-handover-reject' ? { reason: answer.reason } : { reason: answer.reason || 'Approved by admin' };
+          await api(`/api/admin/handovers/${id}${endpoint}`, { method: 'POST', body });
+          render();
+          toast(isReverse ? 'Handover reversed.' : isApprove ? 'Handover approved.' : 'Handover rejected.', 'success');
         } catch (err) {
           toast(err.message, 'warning');
         } finally {

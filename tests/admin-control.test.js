@@ -126,6 +126,7 @@ test('guest links can be revoked from the desk without exposing token hashes', a
 
 test('staff decisions are recorded in the audit trail', async () => {
   const staff = await login('staff@deu.ac.kr');
+  const admin = await login('admin@deu.ac.kr');
   // The role-change test above moves Jun to staff, so use the remaining student here.
   const owner = await login('jun@deu.ac.kr');
   const claimant = await login('minji@deu.ac.kr');
@@ -138,6 +139,11 @@ test('staff decisions are recorded in the audit trail', async () => {
     }
   });
   assert.equal(found.status, 201);
+
+  // New reports require verification before claims are allowed
+  await api('POST', `/api/admin/items/${found.data.item.id}/verify`, {
+    token: admin, body: {}
+  });
 
   const claim = await api('POST', `/api/items/${found.data.item.id}/claims`, {
     token: claimant, body: { answer: 'test answer' }

@@ -145,6 +145,11 @@ test('a mismatched proof answer cannot be approved without a recorded override',
   } });
   assert.equal(found.status, 201);
 
+  // New reports require verification before claims are allowed
+  await api('POST', `/api/admin/items/${found.data.item.id}/verify`, {
+    token: staff, body: {}
+  });
+
   const claim = await api('POST', `/api/items/${found.data.item.id}/claims`, {
     token: minji, body: { answer: 'cash' }
   });

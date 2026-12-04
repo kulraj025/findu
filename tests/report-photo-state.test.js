@@ -11,6 +11,7 @@ delete process.env.EMAIL_FROM;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../server/index.js');
+const db = require('../server/db');
 
 let base;
 let server;
@@ -205,6 +206,12 @@ test('report photo state: no file, cancel, select, navigate, remove, draft reset
     await page.waitForSelector('.review-list', { timeout: 10000 });
     await page.click('#report-form button[type="submit"]');
     await page.waitForTimeout(2500);
+
+    // New reports require verification before public visibility
+    const createdItem = await db.prepare('SELECT id FROM items WHERE title = ? ORDER BY id DESC LIMIT 1').get('Blue key pouch');
+    if (createdItem) {
+      await db.prepare('UPDATE items SET moderation_state = ?, moderated_at = now() WHERE id = ?').run('active', createdItem.id);
+    }
 
     // Verify created report has photoUrl and is displayed on board
     const result = await page.evaluate(async (baseUrl) => {
