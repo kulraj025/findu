@@ -26,7 +26,7 @@ if (forcePglite) {
   client = new Pool({
     connectionString: process.env.DATABASE_URL,
     max: Number(process.env.DB_POOL_MAX) || 5,
-    ssl: process.env.DB_SSL === 'false' ? undefined : { rejectUnauthorized: false }
+    ssl: process.env.DB_SSL === 'false' ? undefined : { rejectUnauthorized: true }
   });
   driver = 'postgres';
   ownsClient = true;

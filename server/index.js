@@ -141,7 +141,7 @@ app.use((err, _req, res, _next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
   if (err.status === 400) return res.status(400).json({ error: err.message });
   const hint = databaseHint(err && err.code);
-  if (hint) return res.status(500).json({ error: 'Database unavailable', detail: hint });
+  if (hint) return res.status(500).json({ error: 'Database unavailable' });
   console.error(err);
   res.status(500).json({ error: 'Something went wrong' });
 });
