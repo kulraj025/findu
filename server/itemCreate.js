@@ -33,7 +33,7 @@ async function createItem(values, { reporterId = null, isGuest = false, photo = 
     `INSERT INTO items
        (type, category, title, location, event_date, photo_url, photo_path, status,
         reporter_id, is_guest, question, answer, moderation_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`
   ).run(values.type, values.category, values.title, values.location, values.eventDate,
     photo ? photo.url : null, photo ? photo.pathname : null,
     values.type === 'lost' ? 'Lost' : 'Found', reporterId, isGuest ? 1 : 0,

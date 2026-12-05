@@ -74,14 +74,7 @@ test('Full workflow: guest report -> verify -> claim -> staff decision -> handov
   const itemId = reported.data.item.id;
   assert.ok(reported.data.item.photoUrl, 'photo URL should be set');
 
-  // ── 2. Admin verifies and publishes the item ──
-  const verified = await api('POST', `/api/admin/items/${itemId}/verify`, {
-    token: admin, body: {}
-  });
-  assert.equal(verified.status, 200, JSON.stringify(verified.data));
-  assert.equal(verified.data.moderationState, 'active');
-
-  // ── 3. Public browse shows the item ──
+  // ── 2. Public browse shows the item ──
   const publicItems = await api('GET', '/api/public/items');
   assert.equal(publicItems.status, 200);
   assert.ok(publicItems.data.items.some((i) => i.id === itemId));
@@ -174,14 +167,7 @@ test('Admin handover workflow: admin_approval_required policy, approve/reject/re
   assert.equal(reported.status, 201, JSON.stringify(reported.data));
   const itemId = reported.data.item.id;
 
-  // ── 3. Admin verifies and publishes the item ──
-  const verified = await api('POST', `/api/admin/items/${itemId}/verify`, {
-    token: admin, body: {}
-  });
-  assert.equal(verified.status, 200, JSON.stringify(verified.data));
-  assert.equal(verified.data.moderationState, 'active');
-
-  // ── 4. Claimant submits a claim ──
+  // ── 3. Claimant submits a claim ──
   const claimed = await api('POST', `/api/items/${itemId}/claims`, {
     token: claimant, body: { answer: 'blue' }
   });
