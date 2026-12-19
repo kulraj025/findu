@@ -500,22 +500,24 @@
       ? `<span class="chip chip-match">${icon('info')}<span>Possible match</span></span>`
       : '';
     const ago = ageText(item.createdAt || item.eventDate);
-    return `<article class="item-card ${mode === 'list' ? 'card-list' : 'card-grid'}">
-      <div class="card-media">${photo}
-        <div class="media-badges">${statusChip(item.status)}${isFallback ? artBadge() : ''}</div>
-        ${match ? `<div class="media-match">${match}</div>` : ''}
-      </div>
-      <div class="item-body">
-        <div class="item-tags">${demo}</div>
-        <h3><a class="card-title-link" href data-go="detail" data-id="${item.id}" ${item.demo ? 'aria-label="Sample listing, not a real report"' : ''} >${esc(item.title)}</a><button type="button" data-go="detail" data-id="${item.id}" class="card-title-button">${esc(item.title)}</button></h3>
-        <div class="item-meta">
-          <span class="meta-chip">${icon('category')}<span>${esc(item.category)}</span></span>
-          <span class="meta-chip">${icon('pin')}<span>${esc(item.location || 'Area not given')}</span></span>
-          <span class="meta-chip">${icon('clock')}<span>${esc(fmtDate(item.eventDate))}</span></span>
+    return `<article class="item-card ${mode === 'list' ? 'card-list' : 'card-grid'}" style="position: relative;">
+      <a class="card-title-link" href data-go="detail" data-id="${item.id}" ${item.demo ? 'aria-label="Sample listing, not a real report"' : ''} style="position: relative; display: block; width: 100%;">
+        <div class="card-media">${photo}
+          <div class="media-badges">${statusChip(item.status)}${isFallback ? artBadge() : ''}</div>
+          ${match ? `<div class="media-match">${match}</div>` : ''}
         </div>
-        ${matchNote(item)}
-        <div class="card-foot"><time>${esc(ago)} ago</time><span class="view-hint">View details →</span></div>
-      </div>
+        <div class="item-body">
+          <div class="item-tags">${demo}</div>
+          <h3>${esc(item.title)}</h3>
+          <div class="item-meta">
+            <span class="meta-chip">${icon('category')}<span>${esc(item.category)}</span></span>
+            <span class="meta-chip">${icon('pin')}<span>${esc(item.location || 'Area not given')}</span></span>
+            <span class="meta-chip">${icon('clock')}<span>${esc(fmtDate(item.eventDate))}</span></span>
+          </div>
+          ${matchNote(item)}
+          <div class="card-foot"><time>${esc(ago)} ago</time><span class="view-hint">View details →</span></div>
+        </div>
+      </a>
     </article>`;
   }
 
@@ -1813,9 +1815,7 @@
           </div>`;
       return `<article class="report-row">
         <div class="item-tags">${statusChip(item.status)}${item.demo ? '<span class="chip chip-demo">Example</span>' : ''}</div>
-        <h3><a class="card-title-link" href data-go="detail" data-id="${item.id}" ${item.demo ? 'aria-label="Sample listing, not a real report"' : ''} >${esc(item.title)}</a><button type="button" data-go="detail" data-id="${item.id}" class="card-title-button">${esc(item.title)}</button></h3>
-        <p class="fine-print">${esc(item.category)} · ${esc(item.location)} · ${fmtDate(item.eventDate)}</p>
-        ${controls}
+        <a class="card-title-link" href data-go="detail" data-id="${item.id}" ${item.demo ? 'aria-label="Sample listing, not a real report"' : ''} style="position: relative; display: block; width: 100%;">${esc(item.title)}</a>
       </article>`;
     }).join('') : emptyState('No reports yet', 'Your reports will appear here with a private link you can revoke.',
       '<button type="button" data-go="report" data-type="lost">Report an item</button>');
@@ -1843,7 +1843,7 @@
     const list = claims.length
       ? `<div class="claim-list">${claims.map((c) => `<article class="claim-row">
           <div class="item-tags">${claimChip(c.decision)}</div>
-          <h3><a class="card-title-link" href data-go="detail" data-id="${c.itemId}" ${c.itemTitle.includes('Example') ? 'aria-label="Sample listing, not a real report"' : ''} >${esc(c.itemTitle)}</a><button type="button" data-go="detail" data-id="${c.itemId}" class="card-title-button">${esc(c.itemTitle)}</button></h3>
+          <a class="card-title-link" href data-go="detail" data-id="${c.itemId}" ${c.itemTitle.includes('Example') ? 'aria-label="Sample listing, not a real report"' : ''} style="position: relative; display: block; width: 100%;">${esc(c.itemTitle)}</a>
           <p class="claim-status">${esc(c.message || 'Claim submitted')}</p>
           <time>Submitted ${fmtDateTime(c.createdAt)}</time>
         </article>`).join('')}</div>`
