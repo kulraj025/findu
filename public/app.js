@@ -507,7 +507,7 @@
       </div>
       <div class="item-body">
         <div class="item-tags">${demo}</div>
-        <h3><button type="button" data-go="detail" data-id="${item.id}">${esc(item.title)}</button></h3>
+        <h3><a class="card-title-link" href data-go="detail" data-id="${item.id}" ${item.demo ? 'aria-label="Sample listing, not a real report"' : ''} >${esc(item.title)}</a><button type="button" data-go="detail" data-id="${item.id}" class="card-title-button">${esc(item.title)}</button></h3>
         <div class="item-meta">
           <span class="meta-chip">${icon('category')}<span>${esc(item.category)}</span></span>
           <span class="meta-chip">${icon('pin')}<span>${esc(item.location || 'Area not given')}</span></span>
@@ -1813,7 +1813,7 @@
           </div>`;
       return `<article class="report-row">
         <div class="item-tags">${statusChip(item.status)}${item.demo ? '<span class="chip chip-demo">Example</span>' : ''}</div>
-        <h3><button type="button" data-go="detail" data-id="${item.id}">${esc(item.title)}</button></h3>
+        <h3><a class="card-title-link" href data-go="detail" data-id="${item.id}" ${item.demo ? 'aria-label="Sample listing, not a real report"' : ''} >${esc(item.title)}</a><button type="button" data-go="detail" data-id="${item.id}" class="card-title-button">${esc(item.title)}</button></h3>
         <p class="fine-print">${esc(item.category)} · ${esc(item.location)} · ${fmtDate(item.eventDate)}</p>
         ${controls}
       </article>`;
@@ -1843,7 +1843,7 @@
     const list = claims.length
       ? `<div class="claim-list">${claims.map((c) => `<article class="claim-row">
           <div class="item-tags">${claimChip(c.decision)}</div>
-          <h3><button type="button" data-go="detail" data-id="${c.itemId}">${esc(c.itemTitle)}</button></h3>
+          <h3><a class="card-title-link" href data-go="detail" data-id="${c.itemId}" ${c.itemTitle.includes('Example') ? 'aria-label="Sample listing, not a real report"' : ''} >${esc(c.itemTitle)}</a><button type="button" data-go="detail" data-id="${c.itemId}" class="card-title-button">${esc(c.itemTitle)}</button></h3>
           <p class="claim-status">${esc(c.message || 'Claim submitted')}</p>
           <time>Submitted ${fmtDateTime(c.createdAt)}</time>
         </article>`).join('')}</div>`

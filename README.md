@@ -441,6 +441,8 @@ Please ensure:
 
 This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
 
+3D models, textures, sounds and other third-party assets in `public/` may carry their own licenses and attributions; they are not covered by the MIT License unless stated otherwise.
+
 ---
 
 ## Support

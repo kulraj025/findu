@@ -1022,6 +1022,20 @@ input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
   text-decoration: underline;
   transform: none;
 }
+.item-card h3 a.card-title-link,
+.claim-row h3 a.card-title-link {
+  color: var(--text);
+  text-decoration: none;
+  background: transparent;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.item-card h3 a.card-title-link:focus-visible,
+.claim-row h3 a.card-title-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .item-meta { color: var(--muted); font-size: 14px; }
 .thumb {
   width: 120px;

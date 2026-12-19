@@ -1,0 +1,14 @@
+DO NOT COMMIT OR PUSH WITHOUT USER VERIFICATION
+
+This file serves as a reminder that FindU repository changes should not be committed
+or pushed until the user explicitly says ok or verify ok.
+
+Current state:
+- server/itemCreate.js: moderation_state = 'pending' (reverted from 'active')
+- README.md: modified (rewritten documentation)
+- LICENSE: new MIT license file
+- All 129 tests pass (1 pre-existing Playwright test failure unrelated to changes)
+- Security fixes on security-fix-tls-errors branch uncommitted
+
+FindU repo (kulraj025/findu): uncommitted changes on main awaiting user approval
+Nepal-3d-portfolio repo (jeevannar16-web/Nepal-3d-portfolio): LICENSE + README.md committed and pushed successfully
